@@ -1,5 +1,6 @@
 /*
- * The plan screen: "Up next" under its class tab, the crunch warning, and "Your weeks".
+ * The plan screen: "Up next" under its class tab, the crunch warning with its week's days,
+ * and "Your weeks", where any week opens its days.
  * One column on a phone; two columns on a laptop.
  */
 
@@ -216,11 +217,50 @@
 }
 
 .wlabels li {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
   min-width: 0;
   font-size: 0.875rem;
+}
+
+/* Each week's label is a button that opens its days underneath. */
+.wk {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s1);
+  width: 100%;
+  min-height: var(--hit);
+  padding: var(--s2) 2px;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.wk:hover {
+  border-color: var(--line-strong);
+}
+
+.wk.is-open {
+  border-color: var(--ink);
+}
+
+.wk-hint {
+  margin-top: var(--s2);
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.week-days {
+  margin-top: var(--s4);
+  padding-top: var(--s4);
+  border-top: 1.5px solid var(--line);
+}
+
+.week-days-h {
+  font-size: 1.125rem;
 }
 
 .wlabels b {
@@ -274,6 +314,220 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- The day view: seven days against a day's share of the free hours ---------- */
+
+.days-wrap {
+  width: 100%;
+  margin-top: var(--s3);
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--s1);
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-height: var(--hit);
+  padding: var(--s2) 0;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.day:hover {
+  border-color: var(--line-strong);
+  background: var(--card);
+}
+
+.day.is-open {
+  border-color: var(--ink);
+  background: var(--card);
+}
+
+.day:disabled {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: default;
+}
+
+.dname {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.dnum {
+  font-family: var(--display);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.dplot {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 64px;
+  margin-top: var(--s1);
+  border-bottom: 2px solid var(--line-strong);
+}
+
+/* The day's share of the free hours, dashed like the weekly line. */
+.dplot::after {
+  position: absolute;
+  right: 0;
+  bottom: var(--share);
+  left: 0;
+  border-top: 2px dashed var(--ink);
+  content: '';
+}
+
+.dbar {
+  display: flex;
+  flex-direction: column-reverse;
+  width: min(24px, 64%);
+  border-radius: 6px 6px 0 0;
+  overflow: hidden;
+  transform-origin: bottom;
+}
+
+.dbar span {
+  display: block;
+}
+
+.dflag {
+  display: flex;
+  justify-content: center;
+  height: 16px;
+  margin-top: var(--s1);
+}
+
+.dhrs {
+  font-size: 0.875rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dflag .ic,
+.key-heavy .ic {
+  width: 16px;
+  height: 16px;
+}
+
+.day.is-heavy .dflag,
+.day.is-heavy .dhrs,
+.key-heavy {
+  color: var(--amb-ink);
+}
+
+.ddue {
+  min-height: 1.25em;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.days-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  margin-top: var(--s2);
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.key-line {
+  width: 20px;
+  border-top: 2px dashed var(--ink);
+}
+
+.key-heavy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  font-weight: 700;
+}
+
+/* The open day: what is due, and what to study. */
+.dopen {
+  width: 100%;
+  margin-top: var(--s3);
+  padding: var(--s4);
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.dopen-day {
+  font-size: 1.125rem;
+}
+
+.dopen-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  margin-top: var(--s1);
+  font-variant-numeric: tabular-nums;
+}
+
+.dopen-h {
+  margin-top: var(--s3);
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+}
+
+.dopen-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+
+.dopen-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s2);
+  min-width: 0;
+}
+
+.dopen-title {
+  flex: 1 1 12ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dopen-time {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 599px) {
+  .crunch,
+  .calm {
+    padding: var(--s4) var(--s3);
+  }
+
+  .days {
+    gap: 2px;
+  }
+}
+
 @supports (corner-shape: squircle) {
   .crunch,
   .calm {
@@ -287,7 +541,7 @@
   }
 }
 
-/* ---------- Motion: the bars grow once, and the Up next card changes with a short fade ---------- */
+/* ---------- Motion: the bars grow once, the Up next card changes with a short fade, and an opened day fades in ---------- */
 
 @media (prefers-reduced-motion: no-preference) {
   @keyframes bar-grow {
@@ -302,8 +556,16 @@
     }
   }
 
-  .plan.is-growing .bar {
+  .plan.is-growing .bar,
+  .plan.is-growing .dbar {
     animation: bar-grow 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* A day or a week that was just opened fades in once. */
+  .plan[data-reveal='crunch'] #crunch-day-detail,
+  .plan[data-reveal='chart'] #chart-day-detail,
+  .plan[data-reveal='chart-week'] #week-days {
+    animation: fade-in 0.3s ease-out both;
   }
 
   .next.is-out {
