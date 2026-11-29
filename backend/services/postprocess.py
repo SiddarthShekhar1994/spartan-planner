@@ -3,11 +3,14 @@
 Claude's reply is checked against the syllabus itself: a quote that isn't in the syllabus is
 flagged, a due date is kept only when its quoted date phrase (and the date words right around
 it in the quote) names that exact day and falls inside the term the syllabus states, weights
-outside 0-100 are dropped, and the same deadline quoted twice is kept once.
+outside 0-100 are dropped, and the same deadline quoted twice is kept once. A deadline Claude
+split by section ("Midterm (Section 01)" on one day, "Midterm (Section 02)" on another) goes back
+to one item with no date, because the syllabus doesn't say which section the student is in.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from datetime import date
 
@@ -20,6 +23,11 @@ MAX_TITLE_CHARS = 200
 MAX_SOURCE_TEXT_CHARS = 2000
 MAX_DATE_TEXT_CHARS = 200
 UNTITLED = "Untitled deadline"
+# "Section 01", "Sec. 2", "Sect. 3B", "section #4", with any brackets, dashes or commas around it.
+# The label must start with a digit, so words like "Second" or "Sections of the reader" never match.
+_SECTION = re.compile(
+    r"[\s(\[,–—-]*\b(?:section|sect\.|sec\.)\s*#?\s*\d[0-9a-z]{0,3}\b[\s)\],–—-]*", re.IGNORECASE
+)
 
 
 def _collapse(value: str | None) -> str:
@@ -80,6 +88,49 @@ def _clean_item(item: ModelItem, matcher: SourceMatcher, term_ranges: list[tuple
     )
 
 
+def _without_section(title: str) -> str | None:
+    """The title with its section label taken out, or None when it has no section label."""
+    if not _SECTION.search(title):
+        return None
+    base = _collapse(_SECTION.sub(" ", title)).strip(" :–—-,")
+    return base or None
+
+
+def _merge_section_splits(items: list[CleanItem]) -> list[CleanItem]:
+    """One item per deadline that Claude split by section.
+
+    Items whose titles differ only by a section label ("Midterm (Section 01)", "Midterm (Section 02)")
+    and share a type become one item under the plain title, in the first one's place. When the
+    sections have different dates, or any has none, the merged item has no date and lands in
+    "Needs a date", since only the student knows their section. When every section has the same
+    date, that date stays.
+    """
+    groups: dict[tuple[str, str], list[int]] = {}
+    for index, item in enumerate(items):
+        base = _without_section(item.title)
+        if base is not None:
+            groups.setdefault((base.casefold(), item.type), []).append(index)
+
+    replace: dict[int, CleanItem] = {}
+    drop: set[int] = set()
+    for indexes in groups.values():
+        titles = {items[index].title.casefold() for index in indexes}
+        if len(titles) < 2:
+            continue  # one section only: nothing to merge
+        first = items[indexes[0]]
+        dates = {items[index].due_date for index in indexes}
+        same_date = len(dates) == 1 and None not in dates
+        replace[indexes[0]] = first.model_copy(update={
+            "title": _without_section(first.title) or first.title,
+            "due_date": first.due_date if same_date else None,
+            "date_text": first.date_text if same_date else None,
+            "date_was_ambiguous": not same_date,
+            "source_verified": all(items[index].source_verified for index in indexes),
+        })
+        drop.update(indexes[1:])
+    return [replace.get(index, item) for index, item in enumerate(items) if index not in drop]
+
+
 def _same_sentence(first_key: str, second_key: str) -> bool:
     """True when one quote contains the other. Both are already in ``normalize_for_match`` form."""
     return bool(first_key) and bool(second_key) and (first_key in second_key or second_key in first_key)
@@ -128,4 +179,4 @@ def clean_items(model_items: Sequence[ModelItem], document_text: str, term: str 
     """
     matcher = SourceMatcher(document_text)
     term_ranges = term_date_ranges(term) if matcher.contains(term) else []
-    return _dedupe([_clean_item(item, matcher, term_ranges) for item in model_items])
+    return _dedupe(_merge_section_splits([_clean_item(item, matcher, term_ranges) for item in model_items]))

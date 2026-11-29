@@ -75,7 +75,7 @@ test('a week is chill, busy or over against the free hours', () => {
   assert.equal(plan([exam], { hours: 12 }).crunch, null);
 });
 
-test('the crunch is the week furthest over, and the fix is its biggest item that can still start sooner', () => {
+test('the crunch is the week furthest over, and the fix is the item that frees the most hours there', () => {
   const items = [
     item('Final exam', 'exam', '2026-12-14', 1), item('Bio final', 'exam', '2026-12-14', 2),
     item('Portfolio', 'project', '2026-12-13', 3), item('Quiz', 'quiz', '2026-12-11', 1),
@@ -83,13 +83,40 @@ test('the crunch is the week furthest over, and the fix is its biggest item that
   const result = plan(items, { hours: 10 });
   assert.ok(result.crunch, 'a week is over');
   assert.equal(result.crunch.start, dayNumber({ year: 2026, month: 12, day: 7 }));
-  assert.equal(result.fix.item.title, 'Final exam', 'the item with the most hours in that week');
+  assert.equal(result.fix.item.title, 'Portfolio', 'starting it sooner takes the most hours out of that week');
 
   const spread = plan(items, { hours: 10, early: new Set([result.fix.item.id]) });
   const before = result.weeks.find((week) => week.start === result.crunch.start).total;
   const after = spread.weeks.find((week) => week.start === result.crunch.start).total;
   assert.ok(after < before, 'starting it a week sooner takes hours out of the stacked week');
   near(sum(spread.weeks.map((week) => week.total)), sum(result.weeks.map((week) => week.total)));
+});
+
+test('the fix never pushes another week over, and is null when there is no room before the crunch', () => {
+  // This week (Nov 16-22) is nearly full with its own work; the stacked week is Nov 30-Dec 6.
+  const busyNow = [item('Essay A', 'essay', '2026-11-22'), item('Quiz A', 'quiz', '2026-11-20')];
+  const stacked = [item('Exam B', 'exam', '2026-12-06', 2), item('Exam C', 'exam', '2026-12-05', 3), item('Essay D', 'essay', '2026-12-06', 2)];
+  const roomy = plan(stacked, { hours: 10 });
+  assert.ok(roomy.crunch && roomy.fix, 'with free weeks before it, something can start sooner');
+
+  const full = plan([...busyNow, ...stacked], { hours: 10 });
+  assert.ok(full.crunch, 'a week is still over');
+  if (full.fix) {
+    const after = plan([...busyNow, ...stacked], { hours: 10, early: new Set([full.fix.item.id]) });
+    for (const week of after.weeks) {
+      const before = full.weeks.find((entry) => entry.start === week.start);
+      if (week.start === full.crunch.start) continue;
+      assert.ok(before.state === 'over' ? week.total <= before.total + 1e-9 : week.state !== 'over', `week ${week.start} is pushed over`);
+    }
+  }
+
+  const tight = plan([...busyNow, ...stacked], { hours: 9 });
+  assert.ok(tight.crunch);
+  assert.equal(tight.fix, null, 'starting any of them sooner would push this week or next week over');
+
+  const tiny = plan([...busyNow, ...stacked], { hours: 4 });
+  assert.ok(tiny.crunch);
+  assert.equal(tiny.fix, null, 'every week is full, so there is nothing to spread');
 });
 
 test('nothing to plan gives one empty week and no crunch', () => {

@@ -42,13 +42,29 @@ export function dueDay(item) {
  * @returns {{hours, multiplier, today, weeks, daily, crunch, fix}}
  *   weeks: [{index, start, total, over, state, byClass: Map(syllabus_id -> hours), byItem: Map(item id -> hours)}]
  *   daily: Map(day number -> [{item, hours}]), soonest due first
- *   crunch: the week furthest over, or null. fix: {item, hours} that would help most to start early, or null.
+ *   crunch: the week furthest over, or null.
+ *   fix: {item, hours freed} that would help most to start early, or null when nothing can start
+ *   sooner without pushing another week over.
  */
 export function buildPlan({ items, hours, multiplier, today, early = new Set() }) {
   const todayNumber = dayNumber(today);
-  const monday = weekStart(todayNumber);
   const free = Math.max(1, Number(hours) || 1);
   const times = Math.max(1, Number(multiplier) || 1);
+  const { weeks, daily, starts } = layout(items, free, times, todayNumber, early);
+  for (const blocks of daily.values()) blocks.sort((a, b) => a.due - b.due);
+
+  let last = weeks.length - 1;
+  while (last > 0 && weeks[last].total < 0.05) last -= 1;
+  const shown = weeks.slice(0, last + 1);
+
+  const crunch = shown.filter((week) => week.state === 'over').sort((a, b) => b.over - a.over)[0] ?? null;
+  const fix = crunch ? bestFix(crunch, weeks, { items, free, times, todayNumber, early, starts }) : null;
+  return { hours: free, multiplier: times, today: todayNumber, weeks: shown, daily, crunch, fix };
+}
+
+/** Each item's hours laid out over the days before it, and the totals per week. */
+function layout(items, free, times, todayNumber, early) {
+  const monday = weekStart(todayNumber);
   const weeks = Array.from({ length: WEEKS_SHOWN }, (_, index) => (
     { index, start: monday + index * 7, total: 0, byClass: new Map(), byItem: new Map() }));
   const daily = new Map();
@@ -73,29 +89,36 @@ export function buildPlan({ items, hours, multiplier, today, early = new Set() }
       week.byItem.set(item.id, (week.byItem.get(item.id) ?? 0) + perDay);
     }
   }
-  for (const blocks of daily.values()) blocks.sort((a, b) => a.due - b.due);
-
   for (const week of weeks) {
     week.over = week.total - free;
     week.state = week.over >= OVER_BY ? 'over' : week.total <= free / 2 ? 'chill' : 'busy';
   }
-  let last = weeks.length - 1;
-  while (last > 0 && weeks[last].total < 0.05) last -= 1;
-  const shown = weeks.slice(0, last + 1);
-
-  const crunch = shown.filter((week) => week.state === 'over').sort((a, b) => b.over - a.over)[0] ?? null;
-  return { hours: free, multiplier: times, today: todayNumber, weeks: shown, daily, crunch, fix: crunch ? bestFix(crunch, items, starts, early, todayNumber) : null };
+  return { weeks, daily, starts };
 }
 
-/** The item in a stacked week with the most hours that could still start sooner. */
-function bestFix(week, items, starts, early, todayNumber) {
+/**
+ * The item in a stacked week that frees the most hours there when started a week sooner, or null.
+ * An item only counts when starting it sooner takes at least half an hour out of the stacked week
+ * and pushes no other week over (a week that was already over may not grow). Null means there is
+ * no room before the stacked week, and the plan screen says so instead of offering to spread.
+ */
+function bestFix(week, weeks, { items, free, times, todayNumber, early, starts }) {
   const byId = new Map((items ?? []).map((item) => [item.id, item]));
-  const candidates = [...week.byItem]
-    .map(([id, hours]) => ({ item: byId.get(id), hours, timing: starts.get(id) }))
+  let best = null;
+  for (const id of week.byItem.keys()) {
+    const item = byId.get(id);
     // "Can still start sooner" means its usual start day hasn't arrived yet.
-    .filter(({ item, timing }) => item && !early.has(item.id) && timing.wanted > todayNumber);
-  candidates.sort((a, b) => b.hours - a.hours);
-  return candidates.length ? { item: candidates[0].item, hours: candidates[0].hours } : null;
+    if (!item || early.has(id) || !(starts.get(id)?.wanted > todayNumber)) continue;
+    const after = layout(items, free, times, todayNumber, new Set([...early, id])).weeks;
+    const freed = week.total - after[week.index].total;
+    if (freed < OVER_BY) continue;
+    const pushesOver = after.some((entry, index) => index !== week.index && (weeks[index].state === 'over'
+      ? entry.total > weeks[index].total + 1e-9
+      : entry.state === 'over'));
+    if (pushesOver) continue;
+    if (!best || freed > best.hours) best = { item, hours: freed };
+  }
+  return best;
 }
 
 /** Today's blocks, soonest due first. */

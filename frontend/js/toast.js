@@ -2,13 +2,13 @@
  * Toasts, through the one polite live region (#toast). Anything that changes the plan
  * (removing a file, adding or changing a date, "Not sure yet") shows one with Undo.
  *
- * A toast with Undo stays 7 seconds, a plain one 3.4. It never disappears while the
+ * A toast with Undo stays 12 seconds, a plain one 3.4. It never disappears while the
  * pointer is over it or the keyboard is on its Undo button.
  */
 import { el } from './icons.js';
 
 const PLAIN_MS = 3400;
-const UNDO_MS = 7000;
+const UNDO_MS = 12000;
 const HOLD_MS = 2000;
 
 let timer = 0;
