@@ -125,3 +125,18 @@ export function weeksChart(plan, classes, open, on) {
     open.days ? el('div', { class: 'week-days', id: 'week-days' },
       el('h3', { class: 'week-days-h' }, `${formatWeekWords(open.start)}`), open.days) : null);
 }
+
+/**
+ * "Put it in your calendar": one button that saves the calendar file, and how to import it.
+ * @param on  {download}
+ */
+export function exportBox(on) {
+  return el('section', { class: 'card export', 'aria-labelledby': 'export-h' },
+    el('h2', { id: 'export-h' }, 'Put it in your calendar'),
+    el('p', { class: 'muted' }, 'One event a day with your study time, plus every due date. Each one has a reminder.'),
+    el('button', { type: 'button', class: 'btn btn-secondary', id: 'export-ics', onclick: on.download }, 'Download calendar file'),
+    el('ol', { class: 'export-steps' },
+      el('li', {}, el('b', {}, 'Google Calendar: '), 'add a new calendar called Spartan Planner. Then go to Settings, Import & export, and import the file into it.'),
+      el('li', {}, el('b', {}, 'Apple Calendar or Outlook: '), 'open the file and pick a calendar for it.')),
+    el('p', { class: 'muted export-note' }, 'Changed your plan? Delete the Spartan Planner calendar and import a new file.'));
+}
