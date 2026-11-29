@@ -51,23 +51,35 @@ export function nextCard(view, classes, on) {
         el('button', { type: 'button', class: 'btn btn-secondary', id: 'next-later', 'aria-keyshortcuts': 'N', onclick: on.notToday }, 'Not today', key('N')))));
 }
 
-/** "Hey! Dec 7 to 13 is stacked." with the hours against the hours free and one action, or a calm note. */
-export function crunchBox(plan, on) {
+/**
+ * "Hey! Dec 7 to 13 is stacked." with the hours against the hours free and one action, or a calm note.
+ * The action is "Spread it out for me" when an item can start sooner without pushing another week
+ * over. When none can, it says so and points to the hours setting instead.
+ */
+export function crunchBox(plan, classes, on) {
   const week = plan.crunch;
   if (!week) {
     return el('section', { class: 'calm', 'aria-labelledby': 'crunch-h' },
       el('p', { id: 'crunch-h', tabindex: '-1' }, el('b', {}, 'No stacked weeks.'), ` Everything fits in your ${hoursText(plan.hours)}.`));
   }
   const fix = plan.fix;
-  return el('section', { class: 'crunch', 'aria-labelledby': 'crunch-h' },
-    el('h2', { id: 'crunch-h', tabindex: '-1' }, `Hey! ${formatWeekWords(week.start)} is stacked.`),
-    el('p', {}, `${hoursText(week.total)} of work, ${hoursText(plan.hours)} free.`,
-      fix ? ` Starting ${fix.item.title} early would help most.` : ''),
-    fix ? el('button', { type: 'button', class: 'btn btn-secondary btn-sm', id: 'spread', onclick: () => on.spread(fix.item, week) }, 'Spread it out for me') : null);
+  const heading = el('h2', { id: 'crunch-h', tabindex: '-1' }, `Hey! ${formatWeekWords(week.start)} is stacked.`);
+  const load = `${hoursText(week.total)} of work, ${hoursText(plan.hours)} free.`;
+  if (!fix) {
+    return el('section', { class: 'crunch', 'aria-labelledby': 'crunch-h' }, heading,
+      el('p', {}, load, " Every week before it is full too, so I can't spread this out.",
+        ' If you can free up more time that week, update your hours.'),
+      el('a', { class: 'btn btn-secondary btn-sm', href: '#/hours' }, 'Change my hours'));
+  }
+  const code = classes.get(fix.item.syllabus_id)?.code;
+  const name = code ? `${code}'s ${fix.item.title}` : fix.item.title;
+  return el('section', { class: 'crunch', 'aria-labelledby': 'crunch-h' }, heading,
+    el('p', {}, load, ` Starting ${name} early would help most.`),
+    el('button', { type: 'button', class: 'btn btn-secondary btn-sm', id: 'spread', onclick: () => on.spread(fix.item, week) }, 'Spread it out for me'));
 }
 
 function stateLabel(week) {
-  if (week.state === 'over') return el('span', { class: 'st is-over' }, icon('alert'), `Over ${Math.round(week.over)}`);
+  if (week.state === 'over') return el('span', { class: 'st is-over' }, icon('alert'), `${hoursText(week.over)} over`);
   return el('span', { class: 'st' }, week.state === 'chill' ? 'Chill' : 'Busy');
 }
 

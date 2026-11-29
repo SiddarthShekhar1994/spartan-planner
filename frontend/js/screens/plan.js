@@ -103,7 +103,7 @@ export function render(container) {
       el('div', { class: state.grow ? 'plan is-growing' : 'plan' },
         nextCard(view, classes(), { done: () => finish('done'), notToday: () => finish('moved'), reset }),
         el('div', { class: 'side' },
-          crunchBox(plan, { spread }),
+          crunchBox(plan, classes(), { spread }),
           weeksChart(plan, classes()),
           el('p', { class: 'foot' }, el('span', {}, `${hoursText(plan.hours)} a week · ${timeWords}`),
             el('a', { class: 'btn btn-link btn-sm', href: '#/hours' }, 'Change')))),

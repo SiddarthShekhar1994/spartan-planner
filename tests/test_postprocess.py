@@ -650,3 +650,79 @@ def test_run_extraction_passes_the_term_to_the_checks(monkeypatch):
         TERM_DOC, today=date(2026, 11, 15), model="fake-model", prompt_version="v1", api_key="test-key-not-real"
     )
     assert [item.due_date for item in result.items] == [None]
+
+
+# --- A deadline Claude split by section ---------------------------------------------------------
+
+SECTION_DOC = (
+    "CS 146: Data Structures and Algorithms, Spring 2027\n"
+    "Midterm (25%): Section 01 takes it on Wednesday, February 24; Section 02 takes it on Thursday, February 25.\n"
+    "Lab 3 is due Friday, March 5 for Section 01 and Friday, March 5 for Section 02.\n"
+    "Second essay due Friday, March 12.\n"
+)
+SECTION_SOURCE = "Midterm (25%): Section 01 takes it on Wednesday, February 24; Section 02 takes it on Thursday, February 25."
+LAB_SOURCE = "Lab 3 is due Friday, March 5 for Section 01 and Friday, March 5 for Section 02."
+
+
+def section_item(title: str, due: str, date_text: str, source: str = SECTION_SOURCE, **overrides: object) -> ModelItem:
+    values: dict[str, object] = {
+        "title": title, "type": "exam", "due_date": due, "date_text": date_text, "weight": 25,
+        "source_text": source, "date_was_ambiguous": False,
+    }
+    values.update(overrides)
+    return ModelItem(**values)
+
+
+def test_a_deadline_split_by_section_with_different_dates_becomes_one_item_with_no_date() -> None:
+    from backend.services.postprocess import clean_items
+
+    items = clean_items([
+        section_item("Midterm (Section 01)", "2027-02-24", "Wednesday, February 24"),
+        section_item("Midterm (Section 02)", "2027-02-25", "Thursday, February 25"),
+    ], SECTION_DOC, term="Spring 2027")
+
+    assert len(items) == 1
+    merged = items[0]
+    assert merged.title == "Midterm"
+    assert merged.due_date is None and merged.date_text is None
+    assert merged.date_was_ambiguous is True
+    assert merged.weight == 25
+    assert merged.source_text == SECTION_SOURCE and merged.source_verified is True
+
+
+@pytest.mark.parametrize(("first", "second"), [
+    ("Midterm - Section 01", "Midterm - Section 02"),
+    ("Section 01 Midterm", "Section 02 Midterm"),
+    ("Midterm, Sec. 1", "Midterm, Sec. 2"),
+    ("Midterm [Sect. 1]", "Midterm [Sect. 2]"),
+])
+def test_section_labels_are_recognized_in_common_shapes(first: str, second: str) -> None:
+    from backend.services.postprocess import clean_items
+
+    items = clean_items([
+        section_item(first, "2027-02-24", "Wednesday, February 24"),
+        section_item(second, "2027-02-25", "Thursday, February 25"),
+    ], SECTION_DOC, term="Spring 2027")
+    assert [(item.title, item.due_date) for item in items] == [("Midterm", None)]
+
+
+def test_sections_on_the_same_day_keep_that_date() -> None:
+    from backend.services.postprocess import clean_items
+
+    items = clean_items([
+        section_item("Lab 3 (Section 01)", "2027-03-05", "Friday, March 5", LAB_SOURCE, type="homework", weight=None),
+        section_item("Lab 3 (Section 02)", "2027-03-05", "Friday, March 5", LAB_SOURCE, type="homework", weight=None),
+    ], SECTION_DOC, term="Spring 2027")
+    assert [(item.title, item.due_date) for item in items] == [("Lab 3", "2027-03-05")]
+
+
+def test_a_lone_section_label_or_a_word_like_second_is_left_alone() -> None:
+    from backend.services.postprocess import clean_items
+
+    items = clean_items([
+        section_item("Midterm (Section 01)", "2027-02-24", "Wednesday, February 24"),
+        section_item("Second essay", "2027-03-12", "Friday, March 12", "Second essay due Friday, March 12.", type="essay", weight=None),
+    ], SECTION_DOC, term="Spring 2027")
+    assert [(item.title, item.due_date) for item in items] == [
+        ("Midterm (Section 01)", "2027-02-24"), ("Second essay", "2027-03-12"),
+    ]

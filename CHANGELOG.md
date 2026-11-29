@@ -1,5 +1,21 @@
 # Changelog
 
+## Fixes from the first live test (2026-11-28)
+
+Five things found by running five sample syllabi through the live site. Sid approved each rule below on 2026-11-28.
+
+- **Dates that differ by section.** When Claude splits one deadline by section ("Midterm (Section 01)" on Feb 24, "Midterm (Section 02)" on Feb 25), the app now merges it back into one "Midterm" with no date, so it lands in "need a date from you" with the sentence that shows both. If every section has the same date, that date stays. A section label has to start with a digit, so a title like "Second essay" is never touched. (`backend/services/postprocess.py`)
+- **"Spread it out for me" only when it helps.** It is now offered only for an item whose earlier start takes at least half an hour out of the stacked week and pushes no other week over. A week that was already over may not grow. Among those, it picks the item that frees the most hours. This also fixes the problem seen on Nov 20, where a spread pushed the week before over its free hours. (`frontend/js/plan/build.js`)
+- **When nothing can be spread,** the warning says so instead: "Every week before it is full too, so I can't spread this out. If you can free up more time that week, update your hours." It has a "Change my hours" link.
+- **The tip names the class:** "Starting ENGL 1B's Reflective portfolio early would help most." It used to say only "Final exam", with four finals on the plan.
+- **"32 hrs over"** under a stacked week's bar, instead of "Over 32".
+- **The Undo toast stays 12 seconds**, up from 7. It still stays while it is hovered or focused.
+- Tests: 779 Python tests (up from 772) and 49 JS tests.
+
+### Seen but not changed
+
+- With four or more classes, the class colors repeat (BIOL 30 and HIST 15 were both blue). The brief says the three colors cycle, and the legend and tabs always show the class name.
+
 ## Hosting on Railway (2026-11-17)
 
 What the app needs to run at a public link.
