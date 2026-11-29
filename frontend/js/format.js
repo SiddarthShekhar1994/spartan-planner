@@ -21,6 +21,7 @@ const monthShortFormat = utc({ month: 'short' });
 const dayFormat = utc({ day: 'numeric' });
 const monthDayFormat = utc({ month: 'short', day: 'numeric' });
 const longDateFormat = utc({ weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const dayLongFormat = utc({ weekday: 'long', month: 'long', day: 'numeric' });
 const DAY_MS = 86400000;
 const percentFormat = new Intl.NumberFormat(LOCALE, { style: 'percent', maximumFractionDigits: 1 });
 const countFormat = new Intl.NumberFormat(LOCALE);
@@ -113,6 +114,17 @@ export function formatWeekRange(startDay) {
 /** A day number (days since 1970-01-01) -> "Nov 30". */
 export function formatShortDay(day) {
   return monthDayFormat.format(day * DAY_MS);
+}
+
+/** A day number -> {weekday: "Thu", day: "3"}. */
+export function formatDayNumberParts(day) {
+  const time = day * DAY_MS;
+  return { weekday: weekdayShortFormat.format(time), day: dayFormat.format(time) };
+}
+
+/** A day number -> "Thursday, December 3". */
+export function formatDayLong(day) {
+  return dayLongFormat.format(day * DAY_MS);
 }
 
 /**

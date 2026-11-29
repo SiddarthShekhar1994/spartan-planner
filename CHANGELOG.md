@@ -1,5 +1,17 @@
 # Changelog
 
+## Day view (2026-11-28)
+
+Asked for by a tester: a way to see the load per day. Sid picked each choice below on 2026-11-28.
+
+- **In the warning:** under "Hey! Nov 30 to Dec 6 is stacked." are that week's seven days. With nothing stacked, the calm note shows this week's days.
+- **Under Your weeks:** each week's label is now a button. It opens that week's days under the chart, or closes them.
+- **Each day** shows its date, a bar of planned hours by class, the hours ("13h", "Free"), and how many things are due. A dashed line marks a day's share of your free hours (a seventh of the week). A day over that share by half an hour or more gets the warning triangle and counts as "Heavy". The key under the days says so in words.
+- **Tap a day** to see what is due that day (class chip and title) and what to study, with times. Days before today are greyed out and can't be opened.
+- All the math is in the browser (`weekDays` in `frontend/js/plan/build.js`) and nothing new goes to the server, same as the rest of the plan.
+- An opened day or week fades in once; the day bars grow with the week bars. Both are off under reduced motion.
+- Tests: 52 JS tests (up from 49).
+
 ## Fixes from the first live test (2026-11-28)
 
 Five things found by running five sample syllabi through the live site. Sid approved each rule below on 2026-11-28.

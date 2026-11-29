@@ -11,6 +11,9 @@
  * - Days are whole numbers (see weeks.js). Weeks run Monday to Sunday.
  * - A week is "over" when its hours pass the student's free hours by half an hour or more,
  *   "chill" at half the free hours or less, and "busy" in between.
+ * - A day's share is a seventh of the free hours. A day is "heavy" when its hours pass that
+ *   share by half an hour or more (approved by Sid on 2026-11-28), and its whole hours beat the
+ *   share's whole hours, so the numbers on screen always agree with the mark.
  */
 import { parseDateOnly } from '../format.js';
 import { dayNumber, weekStart } from '../weeks.js';
@@ -39,9 +42,11 @@ export function dueDay(item) {
  * @param {number} input.multiplier  extended time: 1, 1.5, 2 ...
  * @param {{year, month, day}} input.today
  * @param {Set<number>} [input.early]  ids of items the student chose to start a week sooner
- * @returns {{hours, multiplier, today, weeks, daily, crunch, fix}}
+ * @returns {{hours, share, multiplier, today, weeks, daily, dueByDay, crunch, fix}}
  *   weeks: [{index, start, total, over, state, byClass: Map(syllabus_id -> hours), byItem: Map(item id -> hours)}]
+ *   share: the hours a day can hold, a seventh of the free hours
  *   daily: Map(day number -> [{item, hours}]), soonest due first
+ *   dueByDay: Map(day number -> [item]) for every dated item due today or later
  *   crunch: the week furthest over, or null.
  *   fix: {item, hours freed} that would help most to start early, or null when nothing can start
  *   sooner without pushing another week over.
@@ -59,7 +64,37 @@ export function buildPlan({ items, hours, multiplier, today, early = new Set() }
 
   const crunch = shown.filter((week) => week.state === 'over').sort((a, b) => b.over - a.over)[0] ?? null;
   const fix = crunch ? bestFix(crunch, weeks, { items, free, times, todayNumber, early, starts }) : null;
-  return { hours: free, multiplier: times, today: todayNumber, weeks: shown, daily, crunch, fix };
+  const dueByDay = new Map();
+  for (const item of items ?? []) {
+    const due = dueDay(item);
+    if (due === null || due < todayNumber) continue;
+    if (!dueByDay.has(due)) dueByDay.set(due, []);
+    dueByDay.get(due).push(item);
+  }
+  return { hours: free, share: free / 7, multiplier: times, today: todayNumber, weeks: shown, daily, dueByDay, crunch, fix };
+}
+
+/**
+ * The seven days (Monday to Sunday) of the week that starts on `start`, for the day view.
+ * Each: {day, past, total, heavy, byClass: Map(syllabus_id -> hours), blocks: [{item, hours}], due: [item]}.
+ * Days before today are `past`: nothing is planned on them.
+ */
+export function weekDays(plan, start) {
+  return Array.from({ length: 7 }, (_, offset) => {
+    const day = start + offset;
+    const past = day < plan.today;
+    const blocks = past ? [] : (plan.daily.get(day) ?? []);
+    const byClass = new Map();
+    let total = 0;
+    for (const { item, hours } of blocks) {
+      total += hours;
+      byClass.set(item.syllabus_id, (byClass.get(item.syllabus_id) ?? 0) + hours);
+    }
+    const due = past ? [] : (plan.dueByDay.get(day) ?? []);
+    // Heavy only when the rounded hours on screen also beat the rounded share ("6h" is never heavy next to "6 hrs a day").
+    const heavy = !past && total - plan.share >= OVER_BY && Math.round(total) > Math.round(plan.share);
+    return { day, past, total, heavy, byClass, blocks, due };
+  });
 }
 
 /** Each item's hours laid out over the days before it, and the totals per week. */

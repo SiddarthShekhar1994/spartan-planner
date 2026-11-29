@@ -16,7 +16,8 @@ import { readDay, readEarly, saveDay, saveEarly } from '../plan/day-state.js';
 import { readSettings } from '../settings.js';
 import { speaker } from '../speaker.js';
 import { toast } from '../toast.js';
-import { localToday } from '../weeks.js';
+import { localToday, weekStart } from '../weeks.js';
+import { dayView } from './day-view.js';
 import { crunchBox, nextCard, weeksChart } from './plan-parts.js';
 
 const SWAP_MS = 200;
@@ -28,7 +29,7 @@ export function render(container) {
   const today = localToday();
   const date = isoDay(today);
   const settings = readSettings();
-  const state = { status: 'loading', error: '', syllabi: [], items: [], day: readDay(date), early: readEarly(), entering: false, grow: true };
+  const state = { status: 'loading', error: '', syllabi: [], items: [], day: readDay(date), early: readEarly(), entering: false, grow: true, openDay: { crunch: null, chart: null }, openWeek: null };
 
   const heading = el('h1', { tabindex: '-1' }, 'Building your plan…');
   const lead = el('p', { class: 'lead', hidden: true });
@@ -100,15 +101,22 @@ export function render(container) {
     const timeWords = plan.multiplier === 1 ? 'regular time' : `${plan.multiplier}x time`;
 
     show(countdownText(daysUntilFinals(state.items, today)), '', plan.crunch ? 'hi' : 'happy', [
-      el('div', { class: state.grow ? 'plan is-growing' : 'plan' },
+      el('div', { class: state.grow ? 'plan is-growing' : 'plan', 'data-reveal': state.revealing ?? null },
         nextCard(view, classes(), { done: () => finish('done'), notToday: () => finish('moved'), reset }),
         el('div', { class: 'side' },
-          crunchBox(plan, classes(), { spread }),
-          weeksChart(plan, classes()),
+          crunchBox(plan, classes(), { spread },
+            dayView(plan, plan.crunch?.start ?? weekStart(plan.today), classes(),
+              { id: 'crunch', open: state.openDay.crunch, level: 3 }, { pick: (day) => pickDay('crunch', day) })),
+          weeksChart(plan, classes(), {
+            start: state.openWeek,
+            days: state.openWeek === null ? null : dayView(plan, state.openWeek, classes(),
+              { id: 'chart', open: state.openDay.chart, level: 4 }, { pick: (day) => pickDay('chart', day) }),
+          }, { pickWeek }),
           el('p', { class: 'foot' }, el('span', {}, `${hoursText(plan.hours)} a week · ${timeWords}`),
             el('a', { class: 'btn btn-link btn-sm', href: '#/hours' }, 'Change')))),
     ]);
     state.grow = false; // the bars grow once, when the plan first appears
+    state.revealing = null; // a day or week that just opened fades in once
   }
 
   const focusId = (id) => document.getElementById(id)?.focus();
@@ -165,6 +173,23 @@ export function render(container) {
       draw();
       focusId('crunch-h');
     });
+  }
+
+  /** Open a day in the day view, or close it when it was open. Focus stays on the day's button. */
+  function pickDay(where, day) {
+    state.openDay[where] = state.openDay[where] === day ? null : day;
+    state.revealing = where;
+    draw();
+    focusId(`${where}-day-${day}`);
+  }
+
+  /** Open a week's days under the chart, or close them when that week was open. */
+  function pickWeek(start) {
+    state.openWeek = state.openWeek === start ? null : start;
+    state.openDay.chart = null;
+    state.revealing = 'chart-week';
+    draw();
+    focusId(`week-${start}`);
   }
 
   /** D for Done, N for Not today, unless the student is typing somewhere. */

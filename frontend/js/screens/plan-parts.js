@@ -52,29 +52,32 @@ export function nextCard(view, classes, on) {
 }
 
 /**
- * "Hey! Dec 7 to 13 is stacked." with the hours against the hours free and one action, or a calm note.
- * The action is "Spread it out for me" when an item can start sooner without pushing another week
- * over. When none can, it says so and points to the hours setting instead.
+ * "Hey! Dec 7 to 13 is stacked." with the hours against the hours free, that week's days, and
+ * one action. The action is "Spread it out for me" when an item can start sooner without
+ * pushing another week over. When none can, it says so and points to the hours setting instead.
+ * With nothing stacked, a calm note with this week's days.
+ * @param days  the day view for the stacked week (or this week), from day-view.js
  */
-export function crunchBox(plan, classes, on) {
+export function crunchBox(plan, classes, on, days) {
   const week = plan.crunch;
   if (!week) {
     return el('section', { class: 'calm', 'aria-labelledby': 'crunch-h' },
-      el('p', { id: 'crunch-h', tabindex: '-1' }, el('b', {}, 'No stacked weeks.'), ` Everything fits in your ${hoursText(plan.hours)}.`));
+      el('p', { id: 'crunch-h', tabindex: '-1' }, el('b', {}, 'No stacked weeks.'), ` Everything fits in your ${hoursText(plan.hours)}.`),
+      days);
   }
   const fix = plan.fix;
   const heading = el('h2', { id: 'crunch-h', tabindex: '-1' }, `Hey! ${formatWeekWords(week.start)} is stacked.`);
-  const load = `${hoursText(week.total)} of work, ${hoursText(plan.hours)} free.`;
+  const load = el('p', {}, `${hoursText(week.total)} of work, ${hoursText(plan.hours)} free.`);
   if (!fix) {
-    return el('section', { class: 'crunch', 'aria-labelledby': 'crunch-h' }, heading,
-      el('p', {}, load, " Every week before it is full too, so I can't spread this out.",
+    return el('section', { class: 'crunch', 'aria-labelledby': 'crunch-h' }, heading, load, days,
+      el('p', {}, "Every week before it is full too, so I can't spread this out.",
         ' If you can free up more time that week, update your hours.'),
       el('a', { class: 'btn btn-secondary btn-sm', href: '#/hours' }, 'Change my hours'));
   }
   const code = classes.get(fix.item.syllabus_id)?.code;
   const name = code ? `${code}'s ${fix.item.title}` : fix.item.title;
-  return el('section', { class: 'crunch', 'aria-labelledby': 'crunch-h' }, heading,
-    el('p', {}, load, ` Starting ${name} early would help most.`),
+  return el('section', { class: 'crunch', 'aria-labelledby': 'crunch-h' }, heading, load, days,
+    el('p', {}, `Starting ${name} early would help most.`),
     el('button', { type: 'button', class: 'btn btn-secondary btn-sm', id: 'spread', onclick: () => on.spread(fix.item, week) }, 'Spread it out for me'));
 }
 
@@ -83,8 +86,13 @@ function stateLabel(week) {
   return el('span', { class: 'st' }, week.state === 'chill' ? 'Chill' : 'Busy');
 }
 
-/** Hours per week, stacked by class, with a dashed line at the free hours. Each week also says it in words. */
-export function weeksChart(plan, classes) {
+/**
+ * Hours per week, stacked by class, with a dashed line at the free hours. Each week also says it
+ * in words, and is a button that opens that week's days underneath.
+ * @param open  {start: the open week's Monday or null, days: its day view or null}
+ * @param on    {pickWeek(start)}
+ */
+export function weeksChart(plan, classes, open, on) {
   const top = Math.max(plan.hours, ...plan.weeks.map((week) => week.total)) * 1.18;
   const percent = (value, of) => `${((value / of) * 100).toFixed(1)}%`;
   const order = [...classes.keys()].sort((a, b) => a - b);
@@ -92,15 +100,28 @@ export function weeksChart(plan, classes) {
     order.filter((id) => (week.byClass.get(id) ?? 0) > 0.05).map((id) => el('span', {
       style: { height: percent(week.byClass.get(id), week.total), background: classes.get(id).color },
     }))));
-  const labels = plan.weeks.map((week) => el('li', {},
+  const labels = plan.weeks.map((week) => {
+    const isOpen = open.start === week.start;
+    return el('li', {}, el('button', {
+      type: 'button',
+      class: `wk${isOpen ? ' is-open' : ''}`,
+      id: `week-${week.start}`,
+      'aria-expanded': String(isOpen),
+      'aria-controls': isOpen ? 'week-days' : null,
+      onclick: () => on.pickWeek(week.start),
+    },
     el('b', {}, week.index === 0 ? 'This wk' : formatShortDay(week.start)), stateLabel(week),
     el('span', { class: 'muted' }, hoursText(week.total))));
+  });
   const used = order.filter((id) => plan.weeks.some((week) => (week.byClass.get(id) ?? 0) > 0.05));
   return el('section', { class: 'card chart', 'aria-labelledby': 'weeks-h' },
     el('h2', { id: 'weeks-h' }, 'Your weeks'),
     el('div', { class: 'bars', 'aria-hidden': 'true' }, bars,
       el('i', { class: 'free-line', style: { bottom: percent(plan.hours, top) } }, el('em', {}, `${hoursText(plan.hours)} free`))),
     el('ul', { class: 'wlabels' }, labels),
+    el('p', { class: 'wk-hint' }, 'Pick a week to see its days.'),
     el('ul', { class: 'legend' }, used.map((id) => el('li', {},
-      el('span', { class: 'sq', style: { background: classes.get(id).color } }), classes.get(id).code))));
+      el('span', { class: 'sq', style: { background: classes.get(id).color } }), classes.get(id).code))),
+    open.days ? el('div', { class: 'week-days', id: 'week-days' },
+      el('h3', { class: 'week-days-h' }, `${formatWeekWords(open.start)}`), open.days) : null);
 }

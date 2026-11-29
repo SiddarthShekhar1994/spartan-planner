@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  baseHours, buildPlan, countdownText, daysUntilFinals, durationText, hoursText, leadDays, todayBlocks,
+  baseHours, buildPlan, countdownText, daysUntilFinals, durationText, hoursText, leadDays, todayBlocks, weekDays,
 } from '../../frontend/js/plan/build.js';
 import { dayNumber } from '../../frontend/js/weeks.js';
 
@@ -157,4 +157,38 @@ test('hours read as short words', () => {
   assert.equal(hoursText(1), '1 hr');
   assert.equal(hoursText(0.4), 'under 1 hr');
   assert.equal(hoursText(0), '0 hrs');
+});
+
+test('a week of days: hours per day add up to the week, past days are empty, heavy days pass the daily share', () => {
+  const items = [item('Final exam', 'exam', '2026-11-26'), item('Quiz', 'quiz', '2026-11-20', 2)];
+  const result = plan(items, { hours: 7 }); // a share of 1 hr a day
+  near(result.share, 1);
+  const days = weekDays(result, result.weeks[0].start);
+  assert.equal(days.length, 7);
+  assert.deepEqual(days.map((day) => day.past), [true, false, false, false, false, false, false], 'Monday Nov 16 is before Tuesday Nov 17');
+  near(sum(days.map((day) => day.total)), result.weeks[0].total);
+  const friday = days[4];
+  assert.deepEqual(friday.due.map((due) => due.title), ['Quiz']);
+  assert.ok(days[2].byClass.get(2) > 0, 'Wednesday holds quiz study, counted for its own class');
+  for (const day of days) assert.equal(day.heavy, day.total - 1 >= 0.5);
+  assert.ok(days.some((day) => day.heavy), 'the exam and the quiz together pass 1.5 hrs on some day');
+});
+
+test('a day is never marked heavy when its rounded hours match the rounded share', () => {
+  // 40 free hours: a share of 5.7, shown as "6 hrs a day". An exam over 1 day is 8 hrs; a quiz over 3 is about 0.7.
+  const result = plan([item('Big quiz', 'essay', '2026-11-19')], { hours: 40 }); // 6 hrs over Nov 17-18: 3 a day
+  for (const day of weekDays(result, result.weeks[0].start)) {
+    if (day.heavy) assert.ok(Math.round(day.total) > Math.round(result.share));
+  }
+  const tight = plan([item('Essay', 'essay', '2026-11-18')], { hours: 40, multiplier: 1.05 }); // 6.3 hrs on Nov 17 alone
+  const tuesday = weekDays(tight, tight.weeks[0].start)[1];
+  near(tuesday.total, 6.3);
+  assert.equal(tuesday.heavy, false, '"6h" next to "6 hrs a day" is not heavy, even though 6.3 passes 5.7 by more than half an hour');
+});
+
+test('a day that is due today but before today is never shown as due', () => {
+  const result = plan([item('Old quiz', 'quiz', '2026-11-16')]);
+  const days = weekDays(result, result.weeks[0].start);
+  assert.deepEqual(days[0].due, []);
+  assert.equal(days[0].total, 0);
 });
