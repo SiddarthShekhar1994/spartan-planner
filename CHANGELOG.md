@@ -1,5 +1,16 @@
 # Changelog
 
+## Calendar export (2026-11-28)
+
+The plan screen now has "Put it in your calendar" with a "Download calendar file" button. Sid picked each choice below on 2026-11-28.
+
+- **What's in the file:** one all-day event for each day with study planned ("Study 4 hrs: BIOL 30 Lab report 4, CS 146 Midterm"), with each item and its time in the notes. Each due date gets its own all-day event ("Due: BIOL 30 Lab report 4"), with its type, weight, class and the sentence from the syllabus in the notes. Everything from today on, not just the five weeks on screen.
+- **Reminders:** a study day reminds at 9 am that day. A due date reminds at 9 am the day before. Google Calendar may drop reminders from an imported file; Apple Calendar and Outlook keep them.
+- **Button and steps:** the button says "Download calendar file", since the file works in Google, Apple and Outlook. Two lines under it say how to import: into a new "Spartan Planner" calendar on Google, or by opening the file on Apple or Outlook. A third line says to delete that calendar and import a new file after changing the plan.
+- **Fixed event IDs:** each event keeps the same ID when the plan changes, so calendars that support it update the event instead of adding a copy.
+- **Made in the browser** (`frontend/js/plan/ics.js`): the study hours include the extended time, so the file is never sent to the server. Pressing the button makes no request.
+- Tests: 58 JS tests (up from 52), 779 Python tests.
+
 ## Day view (2026-11-28)
 
 Asked for by a tester: a way to see the load per day. Sid picked each choice below on 2026-11-28.
@@ -80,7 +91,7 @@ The plan itself: what to do today, which week is stacked, and hours per week by 
 - "Not today" only takes the task off today's list. Its hours are not moved onto later days yet.
 - Hours per item can't be edited yet.
 - Essays and projects are not broken into steps ("Outline, 45 min"), and the old "3 graded items in 5 days" crunch rule is not in.
-- No calendar export yet.
+- No calendar export yet. (Added on 2026-11-28.)
 
 ## Avatar and more motion (2026-11-17)
 

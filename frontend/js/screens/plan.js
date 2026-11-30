@@ -12,13 +12,14 @@ import { classCode, classColorMap } from '../class-colors.js';
 import { formatWeekWords } from '../format.js';
 import { el, icon } from '../icons.js';
 import { buildPlan, countdownText, daysUntilFinals, hoursText, todayBlocks } from '../plan/build.js';
+import { buildIcs } from '../plan/ics.js';
 import { readDay, readEarly, saveDay, saveEarly } from '../plan/day-state.js';
 import { readSettings } from '../settings.js';
 import { speaker } from '../speaker.js';
 import { toast } from '../toast.js';
 import { localToday, weekStart } from '../weeks.js';
 import { dayView } from './day-view.js';
-import { crunchBox, nextCard, weeksChart } from './plan-parts.js';
+import { crunchBox, exportBox, nextCard, weeksChart } from './plan-parts.js';
 
 const SWAP_MS = 200;
 const calmMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -112,6 +113,7 @@ export function render(container) {
             days: state.openWeek === null ? null : dayView(plan, state.openWeek, classes(),
               { id: 'chart', open: state.openDay.chart, level: 4 }, { pick: (day) => pickDay('chart', day) }),
           }, { pickWeek }),
+          exportBox({ download }),
           el('p', { class: 'foot' }, el('span', {}, `${hoursText(plan.hours)} a week · ${timeWords}`),
             el('a', { class: 'btn btn-link btn-sm', href: '#/hours' }, 'Change')))),
     ]);
@@ -173,6 +175,21 @@ export function render(container) {
       draw();
       focusId('crunch-h');
     });
+  }
+
+  /**
+   * Save the plan as a calendar file. It is made here and handed straight to the browser's
+   * download, never sent to the server, because its study hours include the extended time.
+   */
+  function download() {
+    const text = buildIcs(makePlan(), classes());
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }));
+    const link = el('a', { href: url, download: 'spartan-planner.ics', hidden: true });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast('Calendar file saved. Now import it into your calendar.');
   }
 
   /** Open a day in the day view, or close it when it was open. Focus stays on the day's button. */

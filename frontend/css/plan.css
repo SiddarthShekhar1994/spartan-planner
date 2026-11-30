@@ -314,6 +314,35 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- Put it in your calendar ---------- */
+
+.export {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+  padding: clamp(16px, 2.4vw, 32px);
+}
+
+.export p {
+  margin: 0;
+}
+
+.export-steps {
+  display: grid;
+  gap: var(--s2);
+  margin: var(--s1) 0 0;
+  padding-left: var(--s5);
+}
+
+.export-steps li {
+  overflow-wrap: anywhere;
+}
+
+.export-note {
+  font-size: 1rem;
+}
+
 /* ---------- The day view: seven days against a day's share of the free hours ---------- */
 
 .days-wrap {
