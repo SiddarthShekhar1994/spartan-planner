@@ -15,6 +15,7 @@ Turns course syllabi into a semester plan. So far: upload a syllabus and get eve
 - **No accounts.** The browser makes a random ID on the first visit and sends it with every request. Each browser sees only its own classes.
 
 - **Two setup questions.** After upload: free study hours a week (a slider), then extended time (No, 1.5x, 2x, or your own number, with no reason asked). Both answers stay in the browser's localStorage and are never sent to the server. Nothing uses them yet: the plan comes next.
+- **Calendar export.** The plan screen's "Download calendar file" button saves `spartan-planner.ics`, made in the browser and never sent to the server.
 
 Not built yet: the plan and the calendar export.
 
