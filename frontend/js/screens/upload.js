@@ -1,6 +1,7 @@
 /**
  * Upload screen: the drop box under its "New class" tab, a paste box, one row per file,
- * and the "Found N dates in N classes." panel once every file is read.
+ * and the "Found N dates in N classes." panel once every file is read. Removing a class that
+ * has been read is in class-removal.js.
  * Uploads run one at a time. The queue lives in this module rather than in the DOM, so
  * it keeps going if the student opens their dates and then comes back here.
  */
@@ -11,6 +12,7 @@ import { formatCount, formatRetryAfter, plural } from '../format.js';
 import { el, icon } from '../icons.js';
 import { speaker } from '../speaker.js';
 import { toast } from '../toast.js';
+import { classRemoval } from './class-removal.js';
 import { foundText, ROW_COPY, rowChildren, rowName } from './upload-rows.js';
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -22,7 +24,7 @@ const NO_RETRY_STATUSES = new Set([413, 415, 429]);
 // Sending the same file or text again can only get the same answer for these.
 const NO_RETRY_CODES = new Set(['text_too_short', 'no_text_found', 'unreadable_file']);
 // What a finished row shows from its syllabus. If none of these change, the row isn't redrawn.
-const ROW_FIELDS = ['class_name', 'item_count', 'needs_date_count'];
+const ROW_FIELDS = ['class_name', 'item_count', 'dated_count', 'needs_date_count'];
 
 const COPY = {
   lead: "I'll pull out every deadline. You won't type a single date.",
@@ -47,6 +49,7 @@ let nextKey = 1;
 let uploading = false;
 let loadToken = 0;
 let view = null; // DOM references, only while this screen is on the page
+const removals = classRemoval({ takeOut, putBack });
 
 export function render(container) {
   view = buildView();
@@ -270,7 +273,8 @@ async function loadClasses() {
 function mergeSaved(syllabi) {
   const known = new Map(rows.filter((row) => row.syllabus).map((row) => [row.syllabus.id, row]));
   const fresh = [];
-  for (const syllabus of [...syllabi].sort((a, b) => a.id - b.id)) {
+  const kept = syllabi.filter((syllabus) => !removals.isRemoved(syllabus.id));
+  for (const syllabus of kept.sort((a, b) => a.id - b.id)) {
     const existing = known.get(syllabus.id);
     if (!existing) fresh.push(newRow({ kind: 'saved', label: syllabus.class_name, status: 'done', syllabus }));
     else if (!existing.editing && !existing.saving) {
@@ -356,29 +360,41 @@ function retry(row) {
   startQueue([row]);
 }
 
-/** Take a row that couldn't be read off the list. The toast's Undo puts it back where it was. */
+/** A class that has been read is removed on the server too. A row that couldn't be read is only on this list. */
 function remove(row) {
+  if (row.status === 'done') {
+    removals.remove(row);
+    return;
+  }
+  const index = takeOut(row);
+  if (index !== -1) toast(`Removed ${row.label}.`, () => putBack(row, index));
+}
+
+/** Take a row off the list and move focus to its neighbor. Returns where it was, or -1. */
+function takeOut(row) {
   const index = rows.indexOf(row);
-  if (index === -1) return;
+  if (index === -1) return index;
   rows.splice(index, 1);
   const li = view?.items.get(row.key);
   const next = li?.nextElementSibling ?? li?.previousElementSibling ?? view?.chooseButton;
   li?.remove();
   view?.items.delete(row.key);
+  refreshColors();
   syncChrome();
   next?.focus();
-  toast(`Removed ${row.label}.`, () => restore(row, index));
+  return index;
 }
 
-function restore(row, index) {
+/** Put a row back where it was. Only its own <li> is added, so nothing else loses focus or a half-typed name. */
+function putBack(row, index, { focus = true } = {}) {
   if (rows.includes(row)) return;
-  rows.splice(Math.min(index, rows.length), 0, row);
-  if (view) {
-    view.items.clear();
-    view.list.replaceChildren(...rows.map(buildRow));
-    view.items.get(row.key)?.focus();
-  }
+  const at = Math.min(index, rows.length);
+  rows.splice(at, 0, row);
+  const li = view ? buildRow(row) : null;
+  if (li) view.list.insertBefore(li, view.items.get(rows[at + 1]?.key) ?? null);
+  refreshColors();
   syncChrome();
+  if (focus) li?.focus();
 }
 
 /* ---------- Rename ---------- */
@@ -450,11 +466,11 @@ function syncChrome() {
   view.note.replaceChildren(...noteContent());
 }
 
-/** "Found 11 dates in 3 classes." The panel is rebuilt only when its numbers change. */
+/** "Found 11 dates in 3 classes." Only items with a date count. The panel is rebuilt only when its numbers change. */
 function syncReady(ready, done) {
-  const total = done.reduce((sum, syllabus) => sum + syllabus.item_count, 0);
+  const dated = done.reduce((sum, syllabus) => sum + syllabus.dated_count, 0);
   const missing = done.reduce((sum, syllabus) => sum + syllabus.needs_date_count, 0);
-  const key = ready ? `${total}|${missing}|${done.length}` : '';
+  const key = ready ? `${dated}|${missing}|${done.length}` : '';
   if (key === view.readyKey) return;
   view.readyKey = key;
   view.ready.hidden = !ready;
@@ -462,19 +478,20 @@ function syncReady(ready, done) {
     view.ready.replaceChildren();
     return;
   }
-  if (total === 0) {
+  if (!dated && !missing) {
     view.ready.replaceChildren(
       el('p', { class: 'big-count' }, 'No dates found yet.'),
       el('p', { class: 'muted' }, "If your syllabus is a scan, try pasting its text."));
     return;
   }
   const classes = `${formatCount(done.length)} ${plural(done.length, 'class', 'classes')}`;
-  const dates = `${formatCount(total)} ${plural(total, 'date', 'dates')}`;
+  const dates = `${formatCount(dated)} ${plural(dated, 'date', 'dates')}`;
+  const more = dated ? `${formatCount(missing)} more` : formatCount(missing);
   let detail = 'Every one has a date.';
-  if (missing === 1) detail = "1 doesn't have a date yet. I'll ask you about it.";
-  else if (missing > 1) detail = `${formatCount(missing)} don't have a date yet. I'll ask you about those.`;
+  if (missing === 1) detail = `${more} doesn't have a date yet. I'll ask you about it.`;
+  else if (missing > 1) detail = `${more} don't have a date yet. I'll ask you about those.`;
   view.ready.replaceChildren(
-    el('p', { class: 'big-count' }, `Found ${dates} in ${classes}.`),
+    el('p', { class: 'big-count' }, dated ? `Found ${dates} in ${classes}.` : 'No dates found yet.'),
     el('p', { class: 'muted' }, detail),
     el('div', { class: 'actions' }, el('a', { class: 'btn btn-primary', href: '#/hours' }, 'Next')));
 }

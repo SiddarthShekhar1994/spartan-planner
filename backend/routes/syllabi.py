@@ -1,4 +1,4 @@
-"""Upload a syllabus, list this browser's syllabi, rename one.
+"""Upload a syllabus, list this browser's syllabi, rename one, remove one or bring it back.
 
 Uploads are read in a fixed order (see ``upload_syllabus``): cheap checks first, the uploaded
 file is closed (which deletes Starlette's temporary copy) before Claude is called, and nothing
@@ -30,7 +30,9 @@ from backend.db.repository import (
     list_items,
     list_syllabi,
     recent_upload_stats,
+    remove_syllabus,
     rename_syllabus,
+    restore_syllabus,
 )
 from backend.errors import AppError
 from backend.routes.deps import (
@@ -42,7 +44,13 @@ from backend.routes.deps import (
     get_ip_limiter,
     require_client_id,
 )
-from backend.schemas import RenameRequest, SyllabusListResponse, SyllabusResponse, UploadResponse
+from backend.schemas import (
+    RemovedResponse,
+    RenameRequest,
+    SyllabusListResponse,
+    SyllabusResponse,
+    UploadResponse,
+)
 from backend.services.postprocess import clean_class_name
 from backend.services.rate_limit import SlidingWindowLimiter
 from backend.services.text_extraction import detect_kind, extract_text, meaningful_length, normalize_text
@@ -185,6 +193,38 @@ def rename_class(
     if not 1 <= syllabus_id <= MAX_ROW_ID:
         raise AppError("not_found")
     if not rename_syllabus(conn, client_id=client_id, syllabus_id=syllabus_id, class_name=class_name):
+        raise AppError("not_found")
+    syllabus = get_syllabus(conn, client_id=client_id, syllabus_id=syllabus_id)
+    if syllabus is None:
+        raise AppError("not_found")
+    return SyllabusResponse(syllabus=syllabus)
+
+
+@router.delete("/syllabi/{syllabus_id}", response_model=RemovedResponse)
+def remove_class(
+    syllabus_id: int,
+    client_id: Annotated[str, Depends(require_client_id)],
+    conn: Annotated[sqlite3.Connection, Depends(get_db)],
+) -> RemovedResponse:
+    """Take a class out of every list and count. It is erased later (services/erasing.py), so Undo works."""
+    removed_at = clock.to_iso(clock.now_utc())
+    if not 1 <= syllabus_id <= MAX_ROW_ID or not remove_syllabus(
+        conn, client_id=client_id, syllabus_id=syllabus_id, removed_at=removed_at
+    ):
+        raise AppError("not_found")
+    return RemovedResponse(removed=True)
+
+
+@router.post("/syllabi/{syllabus_id}/restore", response_model=SyllabusResponse)
+def restore_class(
+    syllabus_id: int,
+    client_id: Annotated[str, Depends(require_client_id)],
+    conn: Annotated[sqlite3.Connection, Depends(get_db)],
+) -> SyllabusResponse:
+    """Undo a removal. Once the class has been erased there is nothing to bring back."""
+    if not 1 <= syllabus_id <= MAX_ROW_ID or not restore_syllabus(
+        conn, client_id=client_id, syllabus_id=syllabus_id
+    ):
         raise AppError("not_found")
     syllabus = get_syllabus(conn, client_id=client_id, syllabus_id=syllabus_id)
     if syllabus is None:

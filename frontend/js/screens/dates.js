@@ -2,16 +2,18 @@
  * "Got N dates." Every date is already in, grouped by week. Nothing is confirmed one by one.
  * - An amber box asks only about dates the syllabus doesn't give: Add, or "Not sure yet".
  * - Tapping a row shows its source sentence, with the date words highlighted, and lets the
- *   student change the date.
+ *   student edit the date, type, weight and hours. Hours stay in this browser.
  * - A sentence that couldn't be found in the syllabus still goes in, with a "Worth a look" flag.
  * - Dates already passed, and items waiting for a date, sit in closed groups at the bottom.
- * Every change is saved on the server and shows a toast with Undo.
+ * Every other change is saved on the server. Each one shows a toast with Undo.
  */
-import { listItems, listSyllabi, messageFor, saveItemDate } from '../api.js';
+import { listItems, listSyllabi, messageFor, saveItem } from '../api.js';
 import { announce } from '../announce.js';
 import { classCode, classColorMap } from '../class-colors.js';
 import { formatCount, formatWeekRange, parseDateOnly, plural } from '../format.js';
 import { el, icon } from '../icons.js';
+import { openEdit, readEdit, reverseOf, setField } from '../item-edit.js';
+import { readItemHours, saveItemHours } from '../plan/item-hours.js';
 import { speaker } from '../speaker.js';
 import { toast } from '../toast.js';
 import { dayNumber, groupByWeek, localToday } from '../weeks.js';
@@ -37,8 +39,8 @@ export function render(container) {
   let saving = false;
   const state = {
     status: 'loading', error: '', syllabi: [], items: [],
-    open: null, opening: null, editing: null, landed: null, arriving: false, pastOpen: false, waitingOpen: false,
-    errors: new Map(), drafts: new Map(),
+    open: null, opening: null, edit: null, landed: null, arriving: false, pastOpen: false, waitingOpen: false,
+    errors: new Map(), drafts: new Map(), hours: readItemHours(),
   };
   const heading = el('h1', { tabindex: '-1' }, COPY.loading);
   const lead = el('p', { class: 'lead', hidden: true });
@@ -177,13 +179,15 @@ export function render(container) {
       color: classColorMap(state.syllabi).get(item.syllabus_id),
       open: state.open === item.id,
       opening: state.opening === item.id,
-      editing: state.editing === item.id,
+      edit: state.edit?.id === item.id ? state.edit : null,
       error: state.errors.get(item.id) ?? '',
       draft: state.drafts.get(item.id),
       on: {
         toggle: () => toggle(item),
         edit: () => startEdit(item),
         cancel: () => cancelEdit(item),
+        input: (name, value) => state.edit && setField(state.edit, name, value),
+        saveEdit: (button) => saveEdit(item, button),
         save: (value, button) => saveDate(item, value, button),
         skip: (button) => skip(item, button),
         draft: (value) => state.drafts.set(item.id, value),
@@ -201,20 +205,20 @@ export function render(container) {
   function toggle(item) {
     state.open = state.open === item.id ? null : item.id;
     state.opening = state.open;
-    state.editing = null;
+    state.edit = null;
     forget(item);
     draw();
     focusId(`row-${item.id}`);
   }
 
   function startEdit(item) {
-    state.editing = item.id;
+    state.edit = openEdit(item, state.hours.get(item.id) ?? null);
     draw();
     focusId(`date-${item.id}`);
   }
 
   function cancelEdit(item) {
-    state.editing = null;
+    state.edit = null;
     forget(item);
     draw();
     focusId(`edit-${item.id}`);
@@ -230,7 +234,7 @@ export function render(container) {
   function reveal(item) {
     state.open = item.id;
     state.opening = item.id;
-    state.editing = null;
+    state.edit = null;
     if (isPast(item)) state.pastOpen = true;
     if (!hasDate(item) && item.status === 'skipped') state.waitingOpen = true;
   }
@@ -241,15 +245,33 @@ export function render(container) {
     focusId(`date-${item.id}`);
   }
 
-  /** Send one change. Returns the saved item, or null after showing the error next to the field. */
-  async function send(item, change, button) {
+  /** Show the form's errors, each by its own field, and go to the first one. */
+  function failEdit(item, errors) {
+    if (state.edit?.id !== item.id) { // they closed the form while it saved
+      toast(`I couldn't save ${item.title}. ${Object.values(errors)[0]}`);
+      return;
+    }
+    state.edit.errors = errors;
+    draw();
+    const name = ['date', 'weight', 'hours'].find((field) => errors[field]);
+    focusId(`${name ?? 'save'}-${item.id}`);
+  }
+
+  /** Which field a refusal from the server belongs to. */
+  function errorsFor(error) {
+    const name = { invalid_date: 'date', invalid_weight: 'weight' }[error?.code] ?? 'form';
+    return { [name]: messageFor(error) };
+  }
+
+  /** Send one change. Returns the saved item, or null after `onError` has shown what went wrong. */
+  async function send(item, change, button, onError = (error) => fail(item, messageFor(error))) {
     if (saving) return null;
     saving = true;
     const label = button.textContent;
     button.textContent = 'Saving…';
     button.setAttribute('aria-disabled', 'true');
     try {
-      const saved = await saveItemDate(item.id, change);
+      const saved = await saveItem(item.id, change);
       if (disposed) return null;
       replace(saved);
       forget(item);
@@ -258,7 +280,7 @@ export function render(container) {
       if (disposed) return null;
       button.textContent = label;
       button.removeAttribute('aria-disabled');
-      fail(item, messageFor(error));
+      onError(error);
       return null;
     } finally {
       saving = false;
@@ -269,10 +291,10 @@ export function render(container) {
   function undoTo(item, focusAfter) {
     const before = { dueDate: item.due_date, notSure: item.status === 'skipped' };
     return async () => {
-      const restored = await saveItemDate(item.id, before);
+      const restored = await saveItem(item.id, before);
       if (disposed) return;
       replace(restored);
-      state.editing = null;
+      state.edit = null;
       if (hasDate(restored)) reveal(restored);
       else state.open = null;
       draw();
@@ -280,17 +302,50 @@ export function render(container) {
     };
   }
 
+  /** Keep the student's hours for an item in this browser, or forget them (null). Never sent. */
+  function keepHours(id, hours) {
+    if (hours === null) state.hours.delete(id);
+    else state.hours.set(id, hours);
+    saveItemHours(state.hours);
+  }
+
+  /** Save the edit form: date, type and weight go in one request, hours stay here. */
+  async function saveEdit(item, button) {
+    if (saving || state.edit?.id !== item.id) return;
+    const result = readEdit(item, state.edit);
+    if (result.errors) return failEdit(item, result.errors);
+    const { change, hours, hoursChanged } = result;
+    const fields = Object.keys(change);
+    if (!fields.length && !hoursChanged) return cancelEdit(item);
+    const hoursBefore = state.edit.override;
+    const saved = fields.length ? await send(item, change, button, (error) => failEdit(item, errorsFor(error))) : item;
+    if (!saved) return;
+    if (hoursChanged) keepHours(item.id, hours);
+    reveal(saved);
+    state.landed = saved.id;
+    draw();
+    focusId(`row-${saved.id}`);
+    const onlyDate = !hoursChanged && fields.length === 1 && fields[0] === 'dueDate';
+    toast(onlyDate ? 'Date changed.' : 'Saved.', async () => {
+      const restored = fields.length ? await saveItem(item.id, reverseOf(item, change)) : saved;
+      if (disposed) return;
+      replace(restored);
+      if (hoursChanged) keepHours(item.id, hoursBefore);
+      reveal(restored);
+      draw();
+      if (!focusId(`row-${restored.id}`)) heading.focus();
+    });
+  }
+
   async function saveDate(item, value, button) {
     if (!value) return fail(item, COPY.pickFirst);
-    if (value === item.due_date) return cancelEdit(item);
-    const hadDate = hasDate(item);
     const saved = await send(item, { dueDate: value }, button);
     if (!saved) return;
     reveal(saved);
     state.landed = saved.id;
     draw();
     focusId(`row-${saved.id}`);
-    toast(hadDate ? 'Date changed.' : `Added ${saved.title}.`,
+    toast(`Added ${saved.title}.`,
       undoTo(item, (restored) => (hasDate(restored) || restored.status === 'skipped' ? `row-${restored.id}` : `date-${restored.id}`)));
   }
 

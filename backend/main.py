@@ -9,6 +9,8 @@ a Starlette error (404, 405, form limits), the body size limit, or an unexpected
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import mimetypes
 import sys
@@ -33,6 +35,7 @@ from backend.db.connection import init_db
 from backend.errors import AppError
 from backend.routes import items, syllabi
 from backend.routes.deps import Extractor, make_default_extractor
+from backend.services.erasing import erase_periodically, erase_safely
 from backend.services.rate_limit import SlidingWindowLimiter
 
 # The Windows registry can map .js to text/plain, and browsers refuse to run modules served that way.
@@ -326,7 +329,14 @@ def create_app(settings: Settings | None = None, *, extractor: Extractor | None 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         init_db(settings.database_path)
-        yield
+        await erase_safely(settings)  # classes that came due while the app was down
+        eraser = asyncio.create_task(erase_periodically(settings))
+        try:
+            yield
+        finally:
+            eraser.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await eraser
 
     app = FastAPI(
         title="Spartan Planner",

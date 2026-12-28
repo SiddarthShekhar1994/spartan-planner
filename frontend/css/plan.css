@@ -151,6 +151,34 @@
   outline: none;
 }
 
+/* What was started early, at the foot of the warning or the calm note. */
+.early {
+  align-self: stretch;
+  margin-top: var(--s4);
+}
+
+.early h3 {
+  font-size: 1rem;
+}
+
+.early li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--s4);
+}
+
+.early li > span {
+  flex: 1 1 192px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.early .btn {
+  margin-top: 0;
+}
+
 /* ---------- Your weeks ---------- */
 
 .chart {

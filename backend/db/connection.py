@@ -22,7 +22,10 @@ _MIGRATION_FILE = re.compile(r"(\d{3})_[^\\/]+\.sql")
 
 
 def connect(database_path: Path) -> sqlite3.Connection:
-    """Open a connection: rows as ``sqlite3.Row``, foreign keys enforced.
+    """Open a connection: rows as ``sqlite3.Row``, foreign keys enforced, deleted data overwritten.
+
+    ``secure_delete`` makes SQLite write zeros over what is deleted or replaced, so an erased
+    class's text doesn't stay readable in the file's free space.
 
     ``check_same_thread=False`` because FastAPI runs sync dependencies and sync routes on
     different threadpool threads. Each connection still serves one request at a time.
@@ -31,6 +34,7 @@ def connect(database_path: Path) -> sqlite3.Connection:
     try:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON").close()
+        conn.execute("PRAGMA secure_delete = ON").close()
     except BaseException:
         conn.close()
         raise
