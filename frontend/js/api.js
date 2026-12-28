@@ -87,19 +87,35 @@ export async function renameSyllabus(id, className) {
   return data.syllabus;
 }
 
+/** Take a class and its dates out of every list. Sending it twice is safe. */
+export async function removeSyllabus(id) {
+  const data = await request('DELETE', `/api/syllabi/${encodeURIComponent(id)}`);
+  if (data.removed !== true) throw malformed(200);
+}
+
+/** Undo a removal. Resolves to the syllabus, exactly as it was. */
+export async function restoreSyllabus(id) {
+  const data = await request('POST', `/api/syllabi/${encodeURIComponent(id)}/restore`);
+  if (!isObject(data.syllabus)) throw malformed(200);
+  return data.syllabus;
+}
+
 /** Every item for this browser: dated items first by date, then the ones that need a date. */
 export async function listItems() {
   return expectArray(await request('GET', '/api/items'), 'items');
 }
 
 /**
- * Set, change or clear one item's date. `dueDate` is "YYYY-MM-DD" or null; `notSure` (only with
- * null) marks it "Not sure yet". Sending the same thing twice is safe. Resolves to the saved item.
+ * Change one item. Only the fields given are sent and changed: `dueDate` ("YYYY-MM-DD" or null),
+ * `notSure` (only with a null date) marks it "Not sure yet", `type`, and `weight` (null clears it).
+ * Sending the same thing twice is safe. Resolves to the saved item.
  */
-export async function saveItemDate(id, { dueDate, notSure = false }) {
-  const data = await request('PATCH', `/api/items/${encodeURIComponent(id)}`, {
-    json: { due_date: dueDate, not_sure: notSure },
-  });
+export async function saveItem(id, { dueDate, notSure = false, type, weight }) {
+  const json = {};
+  if (dueDate !== undefined) Object.assign(json, { due_date: dueDate, not_sure: notSure });
+  if (type !== undefined) json.type = type;
+  if (weight !== undefined) json.weight = weight;
+  const data = await request('PATCH', `/api/items/${encodeURIComponent(id)}`, { json });
   if (!isObject(data.item)) throw malformed(200);
   return data.item;
 }

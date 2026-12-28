@@ -1,6 +1,6 @@
 /**
  * What one row on the upload screen looks like in each state: up next, reading,
- * read (with the class color and Rename), or couldn't read (amber, with Remove).
+ * read (with the class color, Rename and Remove), or couldn't read (amber, with Remove).
  * These only build DOM. The queue and the saving live in upload.js.
  */
 import { formatCount, plural } from '../format.js';
@@ -21,10 +21,13 @@ export function rowName(row) {
   return row.status === 'done' ? row.syllabus.class_name : row.label;
 }
 
-/** "14 dates found", or the no-dates line. */
-export function foundText(syllabus) {
-  const count = syllabus.item_count;
-  return count ? `${formatCount(count)} ${plural(count, 'date', 'dates')} found` : ROW_COPY.zeroItems;
+/** "7 dates found, 4 need one from you", or the no-dates line. */
+export function foundText({ dated_count: dated, needs_date_count: missing }) {
+  if (!dated && !missing) return ROW_COPY.zeroItems;
+  const need = `${formatCount(missing)} ${plural(missing, 'needs', 'need')}`;
+  if (!dated) return `${need} a date from you`;
+  const found = `${formatCount(dated)} ${plural(dated, 'date', 'dates')} found`;
+  return missing ? `${found}, ${need} one from you` : found;
 }
 
 /**
@@ -64,7 +67,9 @@ function doneParts(row, color, actions) {
   return [
     badge,
     who(row.syllabus.class_name, el('span', { class: 'muted' }, foundText(row.syllabus))),
-    el('div', { class: 'file-actions' }, linkButton('Rename', row.syllabus.class_name, actions.rename, 'rename')),
+    el('div', { class: 'file-actions' },
+      linkButton('Rename', row.syllabus.class_name, actions.rename, 'rename'),
+      linkButton('Remove', row.syllabus.class_name, actions.remove, 'remove')),
   ];
 }
 

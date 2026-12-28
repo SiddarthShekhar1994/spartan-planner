@@ -1,7 +1,8 @@
-"""PATCH /api/items/{id}: the student adds, changes or clears a date, or says "Not sure yet".
+"""PATCH /api/items/{id}: the student changes a date, type or weight, or says "Not sure yet".
 
 Dates go into the plan without a confirm step, so this is the only way a date changes after
 extraction. The date extraction found stays in ``extracted_due_date`` whatever the student does.
+Only the fields sent change, and all of them save together or not at all.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import pytest
 
 from backend.db.connection import MIGRATIONS_DIR, init_db
 from backend.errors import ERRORS
+from backend.schemas import ITEM_TYPES
 
 SYLLABI = "/api/syllabi"
 ITEMS = "/api/items"
@@ -178,8 +180,6 @@ def test_edge_dates_are_accepted(client, dated, value):
 @pytest.mark.parametrize(
     "body",
     [
-        {},
-        {"not_sure": True},
         {"due_date": 20261208},
         {"due_date": ["2026-12-08"]},
         {"due_date": "2026-12-08", "not_sure": "maybe"},
@@ -191,6 +191,149 @@ def test_edge_dates_are_accepted(client, dated, value):
 def test_a_body_with_the_wrong_shape_is_refused(client, dated, body):
     assert_error(patch(client, dated["id"], body), 422, "validation_error")
     assert by_title(client.get(ITEMS).json()["items"], "Quiz 1", dated=True) == dated
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"not_sure": False},
+        {"not_sure": True},
+        {"not_sure": True, "type": "exam"},
+        {"not_sure": True, "weight": 10},
+    ],
+)
+def test_a_body_with_nothing_to_change_or_a_stray_not_sure_is_refused(client, dated, body):
+    assert_error(patch(client, dated["id"], body), 400, "bad_request")
+    assert stored(client, dated["id"]) == dated
+
+
+# ---------------------------------------------------------------------------
+# Type and weight
+# ---------------------------------------------------------------------------
+def stored(client, item_id: int) -> dict:
+    [item] = [item for item in client.get(ITEMS).json()["items"] if item["id"] == item_id]
+    return item
+
+
+@pytest.mark.parametrize("item_type", ITEM_TYPES)
+def test_changing_only_the_type(client, dated, item_type):
+    response = patch(client, dated["id"], {"type": item_type})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"item": {**dated, "type": item_type}}
+    assert stored(client, dated["id"]) == {**dated, "type": item_type}
+
+
+@pytest.mark.parametrize(
+    ("sent", "saved"),
+    [(25, 25.0), (100, 100.0), (0.5, 0.5), (0.01, 0.01), (33.333333, 33.33), (12.345678, 12.35), (None, None)],
+)
+def test_changing_only_the_weight(client, dated, sent, saved):
+    patch(client, dated["id"], {"weight": 40})
+    response = patch(client, dated["id"], {"weight": sent})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"item": {**dated, "weight": saved}}
+    assert stored(client, dated["id"]) == {**dated, "weight": saved}
+
+
+def test_a_date_change_leaves_type_and_weight_alone(client, dated):
+    patch(client, dated["id"], {"type": "exam", "weight": 40})
+    item = patch(client, dated["id"], {"due_date": "2026-09-11"}).json()["item"]
+    assert item == {**dated, "type": "exam", "weight": 40.0, "due_date": "2026-09-11", "status": "edited"}
+
+
+@pytest.mark.parametrize("body", [{"type": "exam"}, {"weight": 40}, {"weight": None}, {"type": "exam", "not_sure": False}])
+@pytest.mark.parametrize("before", ["unchecked", "edited", "skipped"])
+def test_type_and_weight_never_change_the_status_or_date(client, undated, before, body):
+    if before == "edited":
+        patch(client, undated["id"], {"due_date": "2026-12-08"})
+    if before == "skipped":
+        patch(client, undated["id"], {"due_date": None, "not_sure": True})
+    start = stored(client, undated["id"])
+    assert start["status"] == before
+    item = patch(client, undated["id"], body).json()["item"]
+    for field in ("status", "due_date", "extracted_due_date"):
+        assert item[field] == start[field], field
+
+
+def test_date_type_and_weight_in_one_request(client, dated):
+    body = {"due_date": "2026-09-11", "type": "project", "weight": 15.5}
+    item = patch(client, dated["id"], body).json()["item"]
+    assert item == {**dated, **body, "status": "edited"}
+    assert item["extracted_due_date"] == "2026-09-10"
+    assert stored(client, dated["id"]) == item
+
+
+def test_not_sure_yet_with_a_new_type_and_weight(client, undated):
+    body = {"due_date": None, "not_sure": True, "type": "exam", "weight": 20}
+    item = patch(client, undated["id"], body).json()["item"]
+    assert item == {**undated, "status": "skipped", "type": "exam", "weight": 20.0}
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "100.01", "101", "0.001", "1e400", "NaN", "Infinity", "-Infinity"])
+def test_a_weight_out_of_range_is_refused(client, dated, value):
+    # Sent as raw JSON, because NaN and Infinity can't go through the json= argument.
+    response = client.patch(
+        f"{ITEMS}/{dated['id']}", content=f'{{"weight": {value}}}', headers={"Content-Type": "application/json"}
+    )
+    assert_error(response, 400, "invalid_weight")
+    assert stored(client, dated["id"]) == dated
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"weight": "10"},
+        {"weight": True},
+        {"weight": [10]},
+        {"weight": 10**400},
+        {"type": None},
+        {"type": "Exam"},
+        {"type": "lab"},
+        {"type": 3},
+        {"type": "exam", "hours": 3},
+        {"weight": 10, "multiplier": 1.5},
+    ],
+)
+def test_a_type_or_weight_of_the_wrong_shape_is_refused(client, dated, body):
+    assert_error(patch(client, dated["id"], body), 422, "validation_error")
+    assert stored(client, dated["id"]) == dated
+
+
+# ---------------------------------------------------------------------------
+# All of one request or nothing
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("body", "status", "code"),
+    [
+        ({"due_date": "soon", "type": "exam", "weight": 10}, 400, "invalid_date"),
+        ({"due_date": "2026-09-11", "type": "exam", "weight": 0}, 400, "invalid_weight"),
+        ({"due_date": "2026-09-11", "type": "lab", "weight": 10}, 422, "validation_error"),
+        ({"due_date": "2026-09-11", "not_sure": True, "weight": 10}, 400, "bad_request"),
+    ],
+)
+def test_one_bad_field_saves_none_of_them(client, dated, body, status, code):
+    assert_error(patch(client, dated["id"], body), status, code)
+    assert stored(client, dated["id"]) == dated
+
+
+def test_a_write_that_fails_part_way_saves_nothing(make_client, tmp_path, sample_syllabus_text):
+    client = make_client(raise_server_exceptions=False)
+    dated = by_title(upload(client, sample_syllabus_text)["items"], "Quiz 1", dated=True)
+    with closing(sqlite3.connect(tmp_path / "db" / "test.db")) as conn:
+        conn.execute(
+            "CREATE TRIGGER no_weight BEFORE UPDATE OF weight ON items BEGIN SELECT RAISE(ABORT, 'no'); END"
+        )
+        conn.commit()
+    body = {"due_date": "2026-09-11", "type": "exam", "weight": 10}
+    assert_error(patch(client, dated["id"], body), 500, "internal_error")
+    assert stored(client, dated["id"]) == dated
+
+
+def test_another_browser_cannot_change_my_type_or_weight(client, dated, other_client_id):
+    response = patch(client, dated["id"], {"type": "exam", "weight": 10}, headers={"X-Client-Id": other_client_id})
+    assert_error(response, 404, "not_found")
+    assert stored(client, dated["id"]) == dated
 
 
 # ---------------------------------------------------------------------------
@@ -243,7 +386,7 @@ def test_migration_fills_in_the_extracted_date_for_build_1_rows(tmp_path):
         rows = conn.execute("SELECT title, due_date, extracted_due_date, status FROM items ORDER BY id").fetchall()
         version = conn.execute("PRAGMA user_version").fetchone()[0]
     assert rows == [("Quiz 1", "2026-09-10", "2026-09-10", "unchecked"), ("Quiz 2", None, None, "unchecked")]
-    assert version == 2
+    assert version == 3
 
 
 def test_the_items_table_has_no_column_that_could_hold_private_settings(tmp_path):

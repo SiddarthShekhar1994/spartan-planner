@@ -58,6 +58,6 @@ async function runUndo() {
     toast('Undone.');
   } catch (error) {
     console.error(error);
-    toast("I couldn't undo that. Try again.");
+    toast("I couldn't undo that. Try again.", undo); // the button stays, or there would be no way to
   }
 }

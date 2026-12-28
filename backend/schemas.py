@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
 from backend.prompts import V1_FIELD_DESCRIPTIONS
 
@@ -126,16 +126,33 @@ class ItemResponse(BaseModel):
     item: ItemOut
 
 
+class RemovedResponse(BaseModel):
+    removed: bool
+
+
 class RenameRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     class_name: str
 
 
-class ItemDateRequest(BaseModel):
-    """Set, change or clear one item's date. ``due_date`` must be sent, as YYYY-MM-DD or null."""
+class ItemUpdateRequest(BaseModel):
+    """Change any of one item's date, type and weight.
+
+    Only the fields sent change: ``model_fields_set`` tells a field left out from one sent as null.
+    ``due_date`` is YYYY-MM-DD or null, ``weight`` a number or null, ``type`` never null.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    due_date: str | None
+    due_date: str | None = None
     not_sure: bool = False  # only with a null date: the student picked "Not sure yet"
+    type: ItemType | None = None
+    weight: Annotated[float, Field(strict=True)] | None = None  # a JSON number, not "10" or true
+
+    @field_validator("type")  # not run for the default, so this only refuses a null that was sent
+    @classmethod
+    def _type_is_never_null(cls, value: ItemType | None) -> ItemType:
+        if value is None:
+            raise ValueError("type can't be null")
+        return value

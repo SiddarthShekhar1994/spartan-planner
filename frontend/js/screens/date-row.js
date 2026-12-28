@@ -1,16 +1,17 @@
 /**
  * The pieces of the "Got N dates." screen: one date row (it opens to show the source
- * sentence and a way to change the date), one "needs a date" block for the amber box,
+ * sentence and a way to edit the item), one "needs a date" block for the amber box,
  * and one row for an item the student marked "Not sure yet".
  * These only build DOM. Loading and saving live in dates.js.
  *
  * ctx for every builder:
- *   {code, className, color, open, opening, editing, error, draft,
- *    on: {toggle, edit, cancel, save(value, button), skip(button), draft(value)}}
+ *   {code, className, color, open, opening, edit, error, draft,
+ *    on: {toggle, edit, cancel, input(name, value), saveEdit(button), save(value, button), skip(button), draft(value)}}
  */
-import { formatDayParts, formatLongDate } from '../format.js';
+import { formatDayParts, formatLongDate, formatWeight, typeLabel } from '../format.js';
 import { splitAround } from '../highlight.js';
 import { el, icon } from '../icons.js';
+import { editForm } from './edit-form.js';
 
 const COPY = {
   ask: "I didn't guess. When is it actually due?",
@@ -38,12 +39,12 @@ function unverifiedFlag(item) {
  * A date field with its buttons and its inline error. Enter in the field submits.
  * `skipLabel` adds a second, quieter button ("Not sure yet" or "Cancel").
  */
-function dateForm(item, ctx, { value, saveLabel, skipLabel, onSkip }) {
+function dateForm(item, ctx, { saveLabel, skipLabel, onSkip }) {
   const inputId = `date-${item.id}`;
   const errorId = `date-err-${item.id}`;
   const error = el('p', { class: 'field-err', id: errorId, hidden: !ctx.error }, icon('alert'), el('span', {}, ctx.error ?? ''));
   const input = el('input', {
-    id: inputId, class: 'date-in', type: 'date', value: ctx.draft ?? value ?? '', min: '2000-01-01', max: '2100-12-31',
+    id: inputId, class: 'date-in', type: 'date', value: ctx.draft ?? '', min: '2000-01-01', max: '2100-12-31',
     'aria-describedby': errorId, 'aria-invalid': ctx.error ? 'true' : null,
   });
   input.addEventListener('input', () => {
@@ -64,7 +65,7 @@ function dateForm(item, ctx, { value, saveLabel, skipLabel, onSkip }) {
     error);
 }
 
-/** One dated row. Closed: day, title, class chip, flags. Open: the sentence and "Change the date". */
+/** One dated row. Closed: day, title, class chip, flags. Open: type and weight, the sentence and "Edit". */
 export function dateRow(item, ctx) {
   const parts = formatDayParts(item.due_date);
   const toggle = el('button', {
@@ -79,12 +80,14 @@ export function dateRow(item, ctx) {
   icon('chevron', 'chev'));
 
   const more = ctx.open ? el('div', { class: ctx.opening ? 'more is-opening' : 'more', id: `more-${item.id}` },
+    el('p', { class: 'item-facts' }, [typeLabel(item.type), formatWeight(item.weight)].filter(Boolean).join(', ')),
     el('p', { class: 'src-cap' }, item.status === 'edited' ? 'Your syllabus said' : 'From your syllabus'),
     el('p', { class: 'src' }, quoteNodes(item)),
     item.source_verified ? null : el('p', { class: 'warn' }, COPY.unverified),
-    ctx.editing
-      ? dateForm(item, ctx, { value: item.due_date, saveLabel: 'Save', skipLabel: 'Cancel', onSkip: ctx.on.cancel })
-      : el('button', { type: 'button', class: 'btn btn-secondary btn-sm', id: `edit-${item.id}`, onclick: ctx.on.edit }, 'Change the date')) : null;
+    ctx.edit
+      ? editForm(item, ctx)
+      : el('button', { type: 'button', class: 'btn btn-secondary btn-sm', id: `edit-${item.id}`, onclick: ctx.on.edit },
+        'Edit', el('span', { class: 'visually-hidden' }, ` ${item.title}`))) : null;
 
   return el('li', { class: ctx.open ? 'drow is-open' : 'drow' }, toggle, more);
 }

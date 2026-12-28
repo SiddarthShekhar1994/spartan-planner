@@ -55,15 +55,17 @@ export function nextCard(view, classes, on) {
  * "Hey! Dec 7 to 13 is stacked." with the hours against the hours free, that week's days, and
  * one action. The action is "Spread it out for me" when an item can start sooner without
  * pushing another week over. When none can, it says so and points to the hours setting instead.
- * With nothing stacked, a calm note with this week's days.
- * @param days  the day view for the stacked week (or this week), from day-view.js
+ * With nothing stacked, a calm note with this week's days. Both end with what was started early.
+ * @param on     {spread(item, week), moveBack(item)}
+ * @param days   the day view for the stacked week (or this week), from day-view.js
+ * @param early  the upcoming items the student started early
  */
-export function crunchBox(plan, classes, on, days) {
+export function crunchBox(plan, classes, on, days, early = []) {
   const week = plan.crunch;
   if (!week) {
     return el('section', { class: 'calm', 'aria-labelledby': 'crunch-h' },
       el('p', { id: 'crunch-h', tabindex: '-1' }, el('b', {}, 'No stacked weeks.'), ` Everything fits in your ${hoursText(plan.hours)}.`),
-      days);
+      days, earlyList(early, classes, on));
   }
   const fix = plan.fix;
   const heading = el('h2', { id: 'crunch-h', tabindex: '-1' }, `Hey! ${formatWeekWords(week.start)} is stacked.`);
@@ -72,13 +74,29 @@ export function crunchBox(plan, classes, on, days) {
     return el('section', { class: 'crunch', 'aria-labelledby': 'crunch-h' }, heading, load, days,
       el('p', {}, "Every week before it is full too, so I can't spread this out.",
         ' If you can free up more time that week, update your hours.'),
-      el('a', { class: 'btn btn-secondary btn-sm', href: '#/hours' }, 'Change my hours'));
+      el('a', { class: 'btn btn-secondary btn-sm', href: '#/hours' }, 'Change my hours'), earlyList(early, classes, on));
   }
   const code = classes.get(fix.item.syllabus_id)?.code;
   const name = code ? `${code}'s ${fix.item.title}` : fix.item.title;
   return el('section', { class: 'crunch', 'aria-labelledby': 'crunch-h' }, heading, load, days,
     el('p', {}, `Starting ${name} early would help most.`),
-    el('button', { type: 'button', class: 'btn btn-secondary btn-sm', id: 'spread', onclick: () => on.spread(fix.item, week) }, 'Spread it out for me'));
+    el('button', { type: 'button', class: 'btn btn-secondary btn-sm', id: 'spread', onclick: () => on.spread(fix.item, week) }, 'Spread it out for me'),
+    earlyList(early, classes, on));
+}
+
+/** "Started early": each upcoming item that starts a week sooner, with a way to move it back. */
+function earlyList(items, classes, on) {
+  if (!items.length) return null;
+  return el('div', { class: 'early' },
+    el('h3', {}, 'Started early'),
+    el('ul', {}, items.map((item) => {
+      const code = classes.get(item.syllabus_id)?.code;
+      const name = code ? `${code} ${item.title}` : item.title;
+      return el('li', {},
+        el('span', {}, `${name} starts a week early`),
+        el('button', { type: 'button', class: 'btn btn-link btn-sm', id: `early-${item.id}`, onclick: () => on.moveBack(item) },
+          'Move it back', el('span', { class: 'visually-hidden' }, `: ${name}`)));
+    })));
 }
 
 function stateLabel(week) {

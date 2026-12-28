@@ -11,9 +11,10 @@ import { announce } from '../announce.js';
 import { classCode, classColorMap } from '../class-colors.js';
 import { formatWeekWords } from '../format.js';
 import { el, icon } from '../icons.js';
-import { buildPlan, countdownText, daysUntilFinals, hoursText, todayBlocks } from '../plan/build.js';
+import { buildPlan, countdownText, daysUntilFinals, hoursText, startedEarly, todayBlocks } from '../plan/build.js';
 import { buildIcs } from '../plan/ics.js';
 import { readDay, readEarly, saveDay, saveEarly } from '../plan/day-state.js';
+import { readItemHours } from '../plan/item-hours.js';
 import { readSettings } from '../settings.js';
 import { speaker } from '../speaker.js';
 import { toast } from '../toast.js';
@@ -30,6 +31,7 @@ export function render(container) {
   const today = localToday();
   const date = isoDay(today);
   const settings = readSettings();
+  const itemHours = readItemHours();
   const state = { status: 'loading', error: '', syllabi: [], items: [], day: readDay(date), early: readEarly(), entering: false, grow: true, openDay: { crunch: null, chart: null }, openWeek: null };
 
   const heading = el('h1', { tabindex: '-1' }, 'Building your plan…');
@@ -70,7 +72,7 @@ export function render(container) {
 
   function makePlan() {
     // "Not sure yet" items have no date, so they stay out on their own; nothing else is filtered.
-    return buildPlan({ items: state.items, hours: settings.hours, multiplier: settings.multiplier, today, early: state.early });
+    return buildPlan({ items: state.items, hours: settings.hours, multiplier: settings.multiplier, today, early: state.early, itemHours });
   }
 
   function draw() {
@@ -105,9 +107,10 @@ export function render(container) {
       el('div', { class: state.grow ? 'plan is-growing' : 'plan', 'data-reveal': state.revealing ?? null },
         nextCard(view, classes(), { done: () => finish('done'), notToday: () => finish('moved'), reset }),
         el('div', { class: 'side' },
-          crunchBox(plan, classes(), { spread },
+          crunchBox(plan, classes(), { spread, moveBack },
             dayView(plan, plan.crunch?.start ?? weekStart(plan.today), classes(),
-              { id: 'crunch', open: state.openDay.crunch, level: 3 }, { pick: (day) => pickDay('crunch', day) })),
+              { id: 'crunch', open: state.openDay.crunch, level: 3 }, { pick: (day) => pickDay('crunch', day) }),
+            startedEarly(state.items, state.early, plan.today)),
           weeksChart(plan, classes(), {
             start: state.openWeek,
             days: state.openWeek === null ? null : dayView(plan, state.openWeek, classes(),
@@ -174,6 +177,25 @@ export function render(container) {
       state.grow = true;
       draw();
       focusId('crunch-h');
+    });
+  }
+
+  /** Put an item that was started early back on its usual start day. */
+  function moveBack(item) {
+    const before = startedEarly(state.items, state.early, makePlan().today);
+    const at = before.findIndex((entry) => entry.id === item.id);
+    const rest = before.filter((entry) => entry.id !== item.id);
+    const redraw = (focus) => {
+      saveEarly(state.early);
+      state.grow = true;
+      draw();
+      focusId(focus);
+    };
+    state.early.delete(item.id);
+    redraw(rest.length ? `early-${rest[Math.min(at, rest.length - 1)].id}` : 'crunch-h');
+    toast(`Moved ${item.title} back.`, () => {
+      state.early.add(item.id);
+      redraw(`early-${item.id}`);
     });
   }
 

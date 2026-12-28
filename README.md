@@ -1,22 +1,24 @@
 # Spartan Planner
 
-Turns course syllabi into a semester plan. So far: upload a syllabus and get every deadline, each with the exact sentence it came from. Dates go in on their own. You only fill in the ones the syllabus doesn't give.
+Turns course syllabi into a semester plan. Upload a syllabus and get every deadline, each with the exact sentence it came from. Dates go in on their own. You only fill in the ones the syllabus doesn't give. Then the app builds your study plan.
 
-## What it does so far
+## What it does
 
-- **Upload.** Drop PDF or Word (.docx) files on the upload screen, pick them with "Choose files", or use "Paste text instead". Syllabi are read one at a time. Each file shows "Up next", then "Reading…", then its class name with "12 dates found". A file that can't be read turns amber, with Remove (and Undo). "Found N dates in N classes." and "See my dates" appear once every file in line has been read, so the dates screen is never half done.
+- **Upload.** Drop PDF or Word (.docx) files on the upload screen, pick them with "Choose files", or use "Paste text instead". Syllabi are read one at a time. Each file shows "Up next", then "Reading…", then its class name with "12 dates found". A file that can't be read turns amber, with Remove (and Undo). "Found N dates in N classes." and "Next" appear once every file in line has been read, so the dates screen is never half done.
 - **Find the deadlines.** The server pulls the text out of the file and sends it to Claude (`claude-haiku-5-5` unless `.env` says otherwise), which lists every assignment, quiz, exam, essay, project and required reading with the sentence it came from.
 - **Check Claude's answer.** Before anything is saved, the app checks each item itself: the quoted sentence must really be in the syllabus, the date must match the date phrase in that sentence and fall inside the term the syllabus states, and copies of the same deadline are dropped. Vague dates ("TBA", "last week of class", "Dec 7–11") are saved with no date and show as "Needs a date". It never guesses a date.
 - **Class names.** Read from the syllabus (for example "CS 101: Introduction to Programming"). Every class has a Rename link.
-- **Your dates.** "Got N dates." lists every date grouped by week (Monday to Sunday). Nothing is confirmed one by one. Tap a row to see its source sentence with the date words highlighted, and to change the date. If the sentence couldn't be found in the syllabus, the date still goes in with a "Worth a look" flag. Dates that have already passed sit in one closed group at the bottom.
+- **Your dates.** "Got N dates." lists every date grouped by week (Monday to Sunday). Nothing is confirmed one by one. Tap a row to see its source sentence with the date words highlighted, and pick "Edit" to change its date, type, weight or hours. If the sentence couldn't be found in the syllabus, the date still goes in with a "Worth a look" flag. Dates that have already passed sit in one closed group at the bottom.
 - **Dates the syllabus doesn't give.** An amber box asks "I didn't guess. When is it actually due?" for each one. Add a date, or pick "Not sure yet": that item moves to a closed "Not sure yet" group and stays out until it has a date.
-- **Undo.** Adding or changing a date, "Not sure yet" and removing a file each show a toast with Undo. The browser's Back button steps back through the screens.
+- **Edit anything.** Open a date and press Edit to change its date, type, weight or hours. Hours are regular time (extended time is added on top) and stay in the browser.
+- **Remove a class.** Remove on the upload screen takes the class and its dates off, with Undo.
+- **Undo.** Editing an item, adding a date, "Not sure yet", removing a file or class and spreading out a week each show a toast with Undo. The browser's Back button steps back through the screens.
 - **Light and dark.** Light is the default. Dark follows the device setting.
 - **No accounts.** The browser makes a random ID on the first visit and sends it with every request. Each browser sees only its own classes.
 
-- **Two setup questions.** After upload: free study hours a week (a slider), then extended time (No, 1.5x, 2x, or your own number, with no reason asked). Both answers stay in the browser's localStorage and are never sent to the server. Nothing uses them yet: the plan comes next.
-
-Not built yet: the plan and the calendar export.
+- **Two setup questions.** After upload: free study hours a week (a slider), then extended time (No, 1.5x, 2x, or your own number, with no reason asked). Both answers stay in the browser's localStorage and are never sent to the server. The plan uses them.
+- **Your plan.** A countdown to finals, one "Up next" task with Done and Not today, a warning for a stacked week with "Spread it out for me", and hours per week and per day by class. Anything started early is listed with "Move it back". It is all worked out in the browser.
+- **Calendar export.** "Download calendar file" saves your study days and due dates as an .ics file, made in the browser.
 
 The API, if you want to poke at it at http://127.0.0.1:8000/docs (every request needs an `X-Client-Id` header holding a UUID):
 
@@ -25,8 +27,10 @@ The API, if you want to poke at it at http://127.0.0.1:8000/docs (every request 
 | `POST /api/syllabi` | Upload one syllabus: form field `file` (PDF or .docx) or `text` (pasted). Returns the class and its items. |
 | `GET /api/syllabi` | This browser's classes, oldest first. |
 | `PATCH /api/syllabi/{id}` | Rename a class: JSON `{"class_name": "CS 101"}`. |
+| `DELETE /api/syllabi/{id}` | Remove a class. Its dates and sentences are erased about 10 minutes later. |
+| `POST /api/syllabi/{id}/restore` | Undo a removal, until it is erased. |
 | `GET /api/items` | Every deadline for this browser. |
-| `PATCH /api/items/{id}` | Set, change or clear one date: JSON `{"due_date": "2026-12-08"}` or `{"due_date": null}`. Add `"not_sure": true` with a null date for "Not sure yet". The date extraction found stays in `extracted_due_date`. |
+| `PATCH /api/items/{id}` | Change one item. Send only what changes: `due_date` (`"2026-12-08"` or `null`), `type`, `weight` (a percent, or `null`). Add `"not_sure": true` with a null date for "Not sure yet". The date extraction found stays in `extracted_due_date`. |
 
 ## Setup (once)
 
@@ -100,7 +104,7 @@ Then open http://127.0.0.1:8000. Stop the server with Ctrl+C.
 - **Why `--reload-dir backend`:** `--reload` restarts the server when a Python file changes. Without `--reload-dir`, uvicorn checks every `.py` file under the project folder several times a second, including the thousands inside `.venv`. With it, only `backend\` is watched. Frontend files never need a restart, because the server reads them from disk on every request: just reload the page.
 - `.env` is read once, when the server starts. After you edit it, press Ctrl+C and start the server again.
 
-To try it: drop one of your syllabi on the upload screen, wait for "Found N dates", then click "See my dates". Vague dates show in the amber box at the top.
+To try it: drop one of your syllabi on the upload screen, wait for "Found N dates", click "Next", and answer the two questions. "See my dates" follows. Vague dates show in the amber box at the top.
 
 ## Putting it online (Railway)
 
@@ -209,7 +213,7 @@ backend/
     migrations/002_item_dates.sql   keeps the syllabus's date next to the student's
   routes/
     deps.py            browser ID check, database connection, extractor
-    syllabi.py         POST and GET /api/syllabi, PATCH /api/syllabi/{id}
+    syllabi.py         POST and GET /api/syllabi, PATCH and DELETE /api/syllabi/{id}, restore
     items.py           GET /api/items, PATCH /api/items/{id}
   services/
     text_extraction.py PDF and Word to text

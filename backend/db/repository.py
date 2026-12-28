@@ -1,14 +1,18 @@
 """Every SQL query the app runs.
 
 Each function takes an open connection and keyword arguments. Every query filters by
-``client_id``, so one browser can never read or change another browser's rows.
+``client_id``, so one browser can never read or change another browser's rows. The one exception
+is ``erase_removed_syllabi``, the server's own housekeeping.
+
+A removed class (``removed_at`` set) is left out of every query that reads or changes classes or
+items, apart from restoring it and counting it toward the daily upload limit.
 Booleans come back as ``bool`` and ids as ``int``.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import closing
 from typing import Any
 
@@ -26,7 +30,7 @@ SELECT
     SUM(CASE WHEN i.id IS NOT NULL AND i.source_verified = 0 THEN 1 ELSE 0 END) AS unverified_count
 FROM syllabi AS s
 LEFT JOIN items AS i ON i.syllabus_id = s.id
-WHERE s.client_id = ?
+WHERE s.client_id = ? AND s.removed_at IS NULL
 """
 
 _ITEM_SELECT = """
@@ -46,7 +50,7 @@ SELECT
     i.created_at AS created_at
 FROM items AS i
 JOIN syllabi AS s ON s.id = i.syllabus_id
-WHERE s.client_id = ?
+WHERE s.client_id = ? AND s.removed_at IS NULL
 """
 
 # Dated items first, by date; then the ones that still need a date. Ties keep upload order.
@@ -62,6 +66,9 @@ INSERT INTO items (syllabus_id, title, type, due_date, extracted_due_date, date_
                    date_was_ambiguous, source_verified, status, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unchecked', ?)
 """
+
+# The only item columns a student's change may write. extracted_due_date is deliberately not one.
+_EDITABLE_ITEM_COLUMNS = ("due_date", "status", "type", "weight")
 
 
 def _fetchall(conn: sqlite3.Connection, sql: str, params: Sequence[Any]) -> list[sqlite3.Row]:
@@ -171,19 +178,24 @@ def get_item(conn: sqlite3.Connection, *, client_id: str, item_id: int) -> ItemO
     return _item_from_row(rows[0]) if rows else None
 
 
-def set_item_date(
-    conn: sqlite3.Connection, *, client_id: str, item_id: int, due_date: str | None, status: str
+def update_item(
+    conn: sqlite3.Connection, *, client_id: str, item_id: int, changes: Mapping[str, Any]
 ) -> bool:
-    """Set an item's date and status. False if the item isn't this client's (or doesn't exist).
+    """Write the given columns of one item in a single UPDATE. False if the item isn't this client's.
 
-    ``extracted_due_date`` is never touched: it stays what the syllabus said.
+    ``changes`` maps column names to values and may only name columns a student can change, so
+    ``extracted_due_date`` stays what the syllabus said.
     """
+    columns = [name for name in _EDITABLE_ITEM_COLUMNS if name in changes]
+    if not columns or len(columns) != len(changes):
+        raise ValueError("changes must name one or more editable item columns")
+    assignments = ", ".join(f"{name} = ?" for name in columns)
     with conn:
         with closing(
             conn.execute(
-                "UPDATE items SET due_date = ?, status = ? "
-                "WHERE id = ? AND syllabus_id IN (SELECT id FROM syllabi WHERE client_id = ?)",
-                (due_date, status, item_id, client_id),
+                f"UPDATE items SET {assignments} WHERE id = ? AND syllabus_id IN "
+                "(SELECT id FROM syllabi WHERE client_id = ? AND removed_at IS NULL)",
+                (*(changes[name] for name in columns), item_id, client_id),
             )
         ) as cursor:
             changed = cursor.rowcount
@@ -195,7 +207,7 @@ def rename_syllabus(conn: sqlite3.Connection, *, client_id: str, syllabus_id: in
     with conn:
         with closing(
             conn.execute(
-                "UPDATE syllabi SET class_name = ? WHERE id = ? AND client_id = ?",
+                "UPDATE syllabi SET class_name = ? WHERE id = ? AND client_id = ? AND removed_at IS NULL",
                 (class_name, syllabus_id, client_id),
             )
         ) as cursor:
@@ -203,8 +215,81 @@ def rename_syllabus(conn: sqlite3.Connection, *, client_id: str, syllabus_id: in
     return changed == 1
 
 
+def remove_syllabus(conn: sqlite3.Connection, *, client_id: str, syllabus_id: int, removed_at: str) -> bool:
+    """Mark a class removed. False if it isn't this client's, doesn't exist, or is already erased.
+
+    Removing it again keeps the first time, so a retry doesn't push the erasing back.
+    """
+    with conn:
+        with closing(
+            conn.execute(
+                "UPDATE syllabi SET removed_at = COALESCE(removed_at, ?) "
+                "WHERE id = ? AND client_id = ? AND class_name <> ''",  # '' means erased (migration 003)
+                (removed_at, syllabus_id, client_id),
+            )
+        ) as cursor:
+            changed = cursor.rowcount
+    return changed == 1
+
+
+def restore_syllabus(conn: sqlite3.Connection, *, client_id: str, syllabus_id: int) -> bool:
+    """Undo a removal (or do nothing). False if it isn't this client's, doesn't exist, or is erased."""
+    with conn:
+        with closing(
+            conn.execute(
+                "UPDATE syllabi SET removed_at = NULL WHERE id = ? AND client_id = ? AND class_name <> ''",
+                (syllabus_id, client_id),
+            )
+        ) as cursor:
+            changed = cursor.rowcount
+    return changed == 1
+
+
+def erase_removed_syllabi(conn: sqlite3.Connection, *, removed_until: str, created_before: str) -> tuple[int, int]:
+    """Erase every client's classes removed at or before ``removed_until`` (ISO UTC), in one transaction.
+
+    Their items are deleted and the class and file names blanked. The emptied row stays for the
+    daily upload limit until it was created before ``created_before``, then it is deleted too.
+    Returns ``(classes erased, emptied rows deleted)``.
+    """
+    with conn:
+        conn.execute(
+            "DELETE FROM items WHERE syllabus_id IN "
+            "(SELECT id FROM syllabi WHERE removed_at IS NOT NULL AND removed_at <= ?)",
+            (removed_until,),
+        ).close()
+        with closing(
+            conn.execute(
+                "UPDATE syllabi SET class_name = '', filename = NULL "
+                "WHERE removed_at IS NOT NULL AND removed_at <= ? AND class_name <> ''",
+                (removed_until,),
+            )
+        ) as cursor:
+            erased = cursor.rowcount
+        with closing(
+            conn.execute(
+                "DELETE FROM syllabi WHERE removed_at IS NOT NULL AND class_name = '' AND created_at < ?",
+                (created_before,),
+            )
+        ) as cursor:
+            dropped = cursor.rowcount
+    return erased, dropped
+
+
+def rewrite_database_file(conn: sqlite3.Connection) -> None:
+    """Copy only the live data into the database file (``VACUUM``), so nothing erased stays in it.
+
+    ``secure_delete`` isn't enough alone: SQLite can leave old copies of rows behind when it
+    reorganizes pages during inserts. Must be called outside a transaction.
+    """
+    conn.execute("VACUUM").close()
+
+
 def recent_upload_stats(conn: sqlite3.Connection, *, client_id: str, since: str) -> tuple[int, str | None]:
-    """``(count, oldest created_at)`` of this client's syllabi saved at or after ``since`` (ISO UTC)."""
+    """``(count, oldest created_at)`` of this client's syllabi saved at or after ``since`` (ISO UTC).
+
+    Removed and erased classes are counted: the upload still happened.
+    """
     rows = _fetchall(
         conn,
         "SELECT COUNT(*) AS upload_count, MIN(created_at) AS oldest FROM syllabi WHERE client_id = ? AND created_at >= ?",

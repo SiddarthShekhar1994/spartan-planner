@@ -5,7 +5,7 @@
  * Nothing it returns (hours, blocks, week totals) is ever sent to the server.
  *
  * How it plans:
- * - Each item gets a number of hours by its type, times the multiplier.
+ * - Each item gets the hours the student gave it, or else a number by its type, times the multiplier.
  * - Work starts a set number of days before the due date and is spread evenly over the
  *   days in between. An item started "early" begins a week sooner.
  * - Days are whole numbers (see weeks.js). Weeks run Monday to Sunday.
@@ -42,6 +42,7 @@ export function dueDay(item) {
  * @param {number} input.multiplier  extended time: 1, 1.5, 2 ...
  * @param {{year, month, day}} input.today
  * @param {Set<number>} [input.early]  ids of items the student chose to start a week sooner
+ * @param {Map<number, number>} [input.itemHours]  item id -> the student's own regular-time hours
  * @returns {{hours, share, multiplier, today, weeks, daily, dueByDay, crunch, fix}}
  *   weeks: [{index, start, total, over, state, byClass: Map(syllabus_id -> hours), byItem: Map(item id -> hours)}]
  *   share: the hours a day can hold, a seventh of the free hours
@@ -51,11 +52,11 @@ export function dueDay(item) {
  *   fix: {item, hours freed} that would help most to start early, or null when nothing can start
  *   sooner without pushing another week over.
  */
-export function buildPlan({ items, hours, multiplier, today, early = new Set() }) {
+export function buildPlan({ items, hours, multiplier, today, early = new Set(), itemHours = new Map() }) {
   const todayNumber = dayNumber(today);
   const free = Math.max(1, Number(hours) || 1);
   const times = Math.max(1, Number(multiplier) || 1);
-  const { weeks, daily, starts } = layout(items, free, times, todayNumber, early);
+  const { weeks, daily, starts } = layout(items, free, times, todayNumber, early, itemHours);
   for (const blocks of daily.values()) blocks.sort((a, b) => a.due - b.due);
 
   let last = weeks.length - 1;
@@ -63,7 +64,7 @@ export function buildPlan({ items, hours, multiplier, today, early = new Set() }
   const shown = weeks.slice(0, last + 1);
 
   const crunch = shown.filter((week) => week.state === 'over').sort((a, b) => b.over - a.over)[0] ?? null;
-  const fix = crunch ? bestFix(crunch, weeks, { items, free, times, todayNumber, early, starts }) : null;
+  const fix = crunch ? bestFix(crunch, weeks, { items, free, times, todayNumber, early, itemHours, starts }) : null;
   const dueByDay = new Map();
   for (const item of items ?? []) {
     const due = dueDay(item);
@@ -98,7 +99,7 @@ export function weekDays(plan, start) {
 }
 
 /** Each item's hours laid out over the days before it, and the totals per week. */
-function layout(items, free, times, todayNumber, early) {
+function layout(items, free, times, todayNumber, early, itemHours) {
   const monday = weekStart(todayNumber);
   const weeks = Array.from({ length: WEEKS_SHOWN }, (_, index) => (
     { index, start: monday + index * 7, total: 0, byClass: new Map(), byItem: new Map() }));
@@ -112,7 +113,7 @@ function layout(items, free, times, todayNumber, early) {
     const start = Math.max(wanted, todayNumber);
     starts.set(item.id, { wanted, start, due });
     const days = Math.max(1, due - start); // the days before the due date; the day itself when it is due today
-    const perDay = (baseHours(item.type) * times) / days;
+    const perDay = ((itemHours.get(item.id) ?? baseHours(item.type)) * times) / days;
     for (let offset = 0; offset < days; offset += 1) {
       const day = start + offset;
       if (!daily.has(day)) daily.set(day, []);
@@ -137,14 +138,14 @@ function layout(items, free, times, todayNumber, early) {
  * and pushes no other week over (a week that was already over may not grow). Null means there is
  * no room before the stacked week, and the plan screen says so instead of offering to spread.
  */
-function bestFix(week, weeks, { items, free, times, todayNumber, early, starts }) {
+function bestFix(week, weeks, { items, free, times, todayNumber, early, itemHours, starts }) {
   const byId = new Map((items ?? []).map((item) => [item.id, item]));
   let best = null;
   for (const id of week.byItem.keys()) {
     const item = byId.get(id);
     // "Can still start sooner" means its usual start day hasn't arrived yet.
     if (!item || early.has(id) || !(starts.get(id)?.wanted > todayNumber)) continue;
-    const after = layout(items, free, times, todayNumber, new Set([...early, id])).weeks;
+    const after = layout(items, free, times, todayNumber, new Set([...early, id]), itemHours).weeks;
     const freed = week.total - after[week.index].total;
     if (freed < OVER_BY) continue;
     const pushesOver = after.some((entry, index) => index !== week.index && (weeks[index].state === 'over'
@@ -154,6 +155,12 @@ function bestFix(week, weeks, { items, free, times, todayNumber, early, starts }
     if (!best || freed > best.hours) best = { item, hours: freed };
   }
   return best;
+}
+
+/** Items the student chose to start early that are still ahead, soonest due first. */
+export function startedEarly(items, early, todayNumber) {
+  return (items ?? []).filter((item) => early.has(item.id) && dueDay(item) !== null && dueDay(item) >= todayNumber)
+    .sort((a, b) => dueDay(a) - dueDay(b));
 }
 
 /** Today's blocks, soonest due first. */

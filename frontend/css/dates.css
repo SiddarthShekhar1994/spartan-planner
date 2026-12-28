@@ -223,6 +223,46 @@ mark.hl-amb {
   margin-top: 0;
 }
 
+/* ---------- Editing an item: one column on a phone, two where there is room ---------- */
+
+.item-facts {
+  font-weight: 700;
+}
+
+.edit-form {
+  align-self: stretch;
+}
+
+.edit-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(208px, 100%), 1fr));
+  align-items: start;
+  gap: var(--s3) var(--s4);
+}
+
+.edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+}
+
+.edit-field .date-in {
+  width: 100%;
+}
+
+.edit-form select {
+  font-family: inherit;
+}
+
+.edit-form .need-row {
+  margin-top: var(--s4);
+}
+
+.edit-form > .field-err {
+  margin-top: var(--s3);
+}
+
 /* ---------- Closed groups: dates already passed, and items waiting for a date ---------- */
 
 .group {

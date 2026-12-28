@@ -1,5 +1,20 @@
 # Changelog
 
+## Edit an item, remove a class, move it back (2026-12-27)
+
+Three gaps in v1, closed. Sid picked the rules marked (Sid) on 2026-12-27.
+
+- **Edit:** an opened date now has "Edit", with its date, type, weight and hours in one form. Each field shows its own error. Saving shows a toast with Undo. An item with no date yet gets "Edit" once it has a date.
+- **Hours** are regular time, and the plan adds extended time on top (Sid). They take 0.25 to 60 in quarter hours, and start at the usual number for the type. They stay in this browser (`spartan.itemHours`) and are never sent.
+- **Remove a class** on the upload screen, with Undo. The server hides the class at once and erases its names, dates and sentences after the Undo time, within about 15 minutes (Sid). An empty row stays for up to a day, so a removed class still counts toward the 10 uploads a day (Sid).
+- **Erased means gone from the file too:** SQLite overwrites deleted text (`secure_delete`) and the database file is rewritten after each erase (`VACUUM`).
+- **Started early:** items moved by "Spread it out for me" are listed under the warning, each with a "Move it back" button (Sid).
+- **Upload counts** now say "7 dates found, 4 need one from you". Before, items without a date were counted as dates.
+- **A failed Undo keeps its button,** so it can be tried again.
+- **API:** `PATCH /api/items/{id}` also takes `type` and `weight`. New: `DELETE /api/syllabi/{id}` and `POST /api/syllabi/{id}/restore`. Migration 003 adds `syllabi.removed_at`.
+- The privacy page says what removing a class erases, and when.
+- Tests: 871 Python tests (up from 779) and 71 JS tests (up from 58). Also checked by hand in a browser at phone, tablet-size and laptop widths, light and dark, and with the server unreachable.
+
 ## Calendar export (2026-11-28)
 
 The plan screen now has "Put it in your calendar" with a "Download calendar file" button. Sid picked each choice below on 2026-11-28.

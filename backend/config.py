@@ -39,6 +39,9 @@ class Settings:
     rate_window_seconds: int = 24 * 60 * 60
     # Class names
     max_class_name_chars: int = 120
+    # Removed classes (services/erasing.py)
+    removed_grace_seconds: int = 10 * 60  # how long a removed class can still be restored, at least
+    erase_interval_seconds: float = 5 * 60  # how often the server looks for classes to erase
     # Hosting
     production: bool = False  # APP_ENV=production: no API docs pages, and browsers are told to use HTTPS only
     trust_proxy: bool = False  # TRUST_PROXY=1: read the visitor's address from the host's X-Real-IP header
